@@ -215,6 +215,22 @@ struct HGRootView: View {
     private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @State private var settingsSignedIn = false
+    @ViewBuilder
+    private func tabContent(_ t: HGRootTab, sideRail: Bool, reserve: CGFloat) -> some View {
+        let isFeed: Bool = t == .feed
+        let isShelfHome: Bool = t == .discover && homeStyle == HGHomeStyle.shelf.rawValue
+        let darkBar: Bool = isFeed || isShelfHome
+        let railOn: Bool = sideRail && !isFeed
+        stack { page(t) }
+            .tint(HGTheme.accent)
+            .environment(\.hgSideRail, railOn)
+            .environment(\.hgFeedFront, tab == .feed)
+            .toolbarBackgroundVisibility(isFeed ? .hidden : .automatic, for: .tabBar)
+            .toolbarColorScheme(darkBar ? .dark : nil, for: .tabBar)
+            .toolbarVisibility(.hidden, for: .tabBar)
+            .safeAreaPadding(.trailing, railOn ? reserve : 0)
+    }
+
     var body: some View {
         GeometryReader { geo in
             // 横屏大屏：系统标签栏换成右侧液态玻璃竖栏（图标 + 文字，宽度对齐右上信号栏），内容让出位置不被遮
@@ -225,18 +241,7 @@ struct HGRootView: View {
             TabView(selection: $tab) {
                 ForEach(HGRootTab.allCases, id: \.self) { t in
                     Tab(tabTitle(t), systemImage: tabIcon(t), value: t) {
-                        stack { page(t) }
-                            .tint(HGTheme.accent)
-                            // 推荐页横屏不显示主菜单胶囊（视频右侧是点赞那排 + 返回键）
-                            .environment(\.hgSideRail, sideRail && t != .feed)
-                            .environment(\.hgFeedFront, tab == .feed)
-                            .toolbarBackgroundVisibility(t == .feed ? .hidden : .automatic, for: .tabBar)
-                            .toolbarColorScheme(t == .feed || (t == .discover && homeStyle == HGHomeStyle.shelf.rawValue) ? .dark : nil, for: .tabBar)
-                            // 推荐页横竖屏都不显示主菜单；靠视频上的返回键回发现
-                            // 系统标签栏全隐藏：换成右下 DouDuo 下胶囊（各页共用）
-                            .toolbarVisibility(.hidden, for: .tabBar)
-                            // 胶囊让出位置：用安全区（各页按可见宽度排版，列数自适应）
-                            .safeAreaPadding(.trailing, sideRail && t != .feed ? reserve : 0)
+                        tabContent(t, sideRail: sideRail, reserve: reserve)
                     }
                 }
             }
