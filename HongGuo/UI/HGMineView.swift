@@ -5,8 +5,6 @@ struct HGMineView: View {
     enum Shelf: String, CaseIterable { case history = "历史", favorites = "收藏", likes = "点赞", reserve = "预约" }
     enum Filter: String, CaseIterable { case all = "全部", comic = "漫剧", ten = "看10集以上" }
     @State private var library = HGLibrary.shared
-    @State private var feedbackStore = FCFeedbackStore.shared
-    @ObservedObject private var noticeStore = ODNoticeStore.shared
     @State private var account: HGAccountStatus?
     @State private var info: HGAccountInfo?
     @State private var cloud: [HGCloudHistoryRow] = []
@@ -37,7 +35,6 @@ struct HGMineView: View {
                     }
                     .padding(.vertical, 14)
                     .background(HGTheme.surface.opacity(0.55), in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
-                    HGBrandFooter().padding(.horizontal, 16).padding(.bottom, 24)
                 }
                 .padding(.top, 8)
                 .frame(width: geo.size.width)
@@ -151,8 +148,7 @@ struct HGMineView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("hg.mine.storage")
             Button { showSettings = true } label: {
-                quickTile("gearshape", "设置", sub: noticeStore.unread > 0 ? "有新通知" : feedbackStore.unreadCount > 0 ? "反馈有进度" : "主题 / 更新",
-                          dot: noticeStore.unread > 0 || feedbackStore.unreadCount > 0)
+                quickTile("gearshape", "设置", sub: "主题 / 播放")
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("hg.mine.settings")
@@ -275,6 +271,22 @@ struct HGMineView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("hg.mine.cell")
+                    .contextMenu {
+                        if shelf == .likes {
+                            Button(role: .destructive) { library.removeLikedSeries(c.id) } label: {
+                                Label("取消点赞", systemImage: "heart.slash")
+                            }
+                        } else if shelf == .favorites {
+                            Button(role: .destructive) {
+                                library.setFavorite(c.series, add: false)
+                                cloudFavorites.removeAll { $0.series_id == c.id }
+                            } label: { Label("取消收藏", systemImage: "star.slash") }
+                        } else if shelf == .history {
+                            Button(role: .destructive) {
+                                library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
+                            } label: { Label("删除记录", systemImage: "trash") }
+                        }
+                    }
                 }
             }
             .accessibilityIdentifier(shelf == .history ? "hg.shelf.history" : "hg.shelf.\(shelf)")
@@ -310,8 +322,11 @@ struct HGMineView: View {
         if managing {
             switch shelf {
             case .history: library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
-            case .favorites: if library.isFavorite(c.id) { library.toggleFavorite(c.series) }
-            default: break
+            case .favorites:
+                library.setFavorite(c.series, add: false)
+                cloudFavorites.removeAll { $0.series_id == c.id }   // 云端那份也乐观移除，不等刷新
+            case .likes: library.removeLikedSeries(c.id)
+            case .reserve: break
             }
             return
         }
@@ -511,7 +526,7 @@ struct HGPhoneLogin: View {
                 .buttonStyle(.borderedProminent).tint(HGTheme.accent)
                 .disabled(busy || sentAt == nil || code.count < 4)
                 .accessibilityIdentifier("hg.login.submit")
-                Text("验证码由红果发到你的手机，果多只转交给红果登录，不保存手机号。")
+                Text("验证码由红果发到你的手机，红果Plus只转交给红果登录，不保存手机号。")
                     .font(.caption2).foregroundStyle(HGTheme.textTertiary).multilineTextAlignment(.center)
             }
             if let message { Text(message).font(.footnote).foregroundStyle(HGTheme.textSecondary).multilineTextAlignment(.center) }
@@ -740,33 +755,6 @@ struct HGSeriesListScreen: View {
     }
 }
 
-/// 「我的」最底下：logo、名字、一句介绍、仓库链接
-struct HGBrandFooter: View {
-    @Environment(\.openURL) private var openURL
-    var body: some View {
-        VStack(spacing: 10) {
-            Image("AppLogo").resizable().scaledToFit()
-                .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .accessibilityHidden(true)
-            Text("果多").font(.headline).foregroundStyle(HGTheme.textPrimary)
-            Text("原生 SwiftUI 的红果短剧客户端，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone。开源免费，非官方。")
-                .font(.caption).foregroundStyle(HGTheme.textSecondary)
-                .multilineTextAlignment(.center)
-            Button { openURL(HGUpdateChecker.repoURL) } label: {
-                Text("github.com/\(HGUpdateChecker.repo)").font(.caption.monospaced())
-            }
-            .tint(HGTheme.accent)
-            .accessibilityIdentifier("hg.footer.repo")
-            Text("片源来自红果 / 西饭 / 河马公开接口，接口变化时可能失效。仅供个人学习使用。")
-                .font(.caption2).foregroundStyle(HGTheme.textTertiary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("hg.footer")
-    }
-}
 
 
 /// 红果 App 云端观看记录「全部」页：网格，点了从云端进度续播
@@ -846,8 +834,6 @@ struct HGMineSettings: View {
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
     @State private var cacheBytes: Int64?
-    @State private var feedback = FCFeedbackStore.shared
-    @ObservedObject private var notices = ODNoticeStore.shared
 
     var body: some View {
         settingsList
@@ -1016,40 +1002,6 @@ struct HGMineSettings: View {
             } header: { Text("设备") }
             .listRowBackground(HGTheme.groupedRow)
 
-            Section {
-                NavigationLink { FCFeedbackScreen() } label: {
-                    HGSettingRow(icon: "exclamationmark.bubble.fill", tint: HGTheme.settingBlue, title: "问题反馈", subtitle: "遇到 Bug 或有建议，告诉我们") { EmptyView() }
-                }
-                .accessibilityIdentifier("hg.settings.feedback")
-                NavigationLink { FCMyFeedbackScreen() } label: {
-                    HGSettingRow(icon: "tray.full.fill", tint: HGTheme.settingBlue, title: "我的反馈",
-                                 subtitle: feedback.unreadCount > 0 ? "有 \(feedback.unreadCount) 条新进度" : nil) {
-                        if feedback.unreadCount > 0 {
-                            Text("\(feedback.unreadCount)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(HGTheme.textPrimary)
-                                .frame(minWidth: 20, minHeight: 20).background(HGTheme.accent, in: Capsule())
-                        } else if feedback.records.count > 0 {
-                            Text("\(feedback.records.count)").font(.subheadline.monospacedDigit()).foregroundStyle(HGTheme.textSecondary)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("hg.settings.myFeedback")
-                NavigationLink {
-                    ODNoticesScreen(accent: HGTheme.accent, rowBackground: HGTheme.groupedRow,
-                                    titleColor: HGTheme.textPrimary, subtitleColor: HGTheme.textSecondary)
-                        .scrollContentBackground(.hidden)
-                        .background(HGTheme.groupedBackground)
-                } label: {
-                    HGSettingRow(icon: "bell.badge.fill", tint: HGTheme.settingBlue, title: "通知",
-                                 subtitle: notices.unread > 0 ? "有 \(notices.unread) 条新通知" : "新功能、使用教程") {
-                        if notices.unread > 0 {
-                            Text("\(notices.unread)").font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(.white)
-                                .frame(minWidth: 20, minHeight: 20).background(Color.red, in: Capsule())
-                        }
-                    }
-                }
-                .accessibilityIdentifier("hg.settings.notices")
-            } header: { Text("反馈与通知") }
-            .listRowBackground(HGTheme.groupedRow)
 
             HGAboutSection()
 

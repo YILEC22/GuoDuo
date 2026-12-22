@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 import AVKit
 import MediaPlayer
 import Observation
@@ -166,6 +167,7 @@ final class HGPlaybackSession {
         let output: AVPlayerItemVideoOutput
         let asset: AVURLAsset
         let loader: HGStreamLoader?
+        var preparedAt = Date()
     }
     /// 下一集（index + 1）预备好的播放器：已装好片源、停在第 0 秒
     private(set) var standby: Slot?
@@ -615,6 +617,12 @@ final class HGPlaybackSession {
         aheadTask?.cancel()
         clock = DYDanmakuClock()
         let vid = episodes[i].vid
+        // 黄果 standby 放太久（URL/auth 会旧）或已失败：丢弃，现取新流，不转正空壳
+        if vid.hasPrefix("huangguo:"), let st = standby, st.vid == vid,
+           Date().timeIntervalSince(st.preparedAt) > 90 || st.item.status == .failed {
+            HGTrace.log("full ep\(i + 1) 黄果 standby 过期/失败，丢弃重取")
+            recycle(st); standby = nil
+        }
         // 下一集 / 上一集的播放器已经挂在那一页上：直接转正，不重新装片源（滑动中画面不断、环境光不重来）
         if !feedMode, episodes[i].locked != true,
            let s = [standby, prevSlot].compactMap({ $0 }).first(where: { $0.vid == vid }) {
@@ -688,6 +696,10 @@ final class HGPlaybackSession {
                     let loader = HGStreamLoader(job)
                     self.streamLoader = loader
                     self.attach(loader.makeAsset(), offset: offset)
+                    self.prefetchAhead(from: i)
+                case .hls(let url, let headers):
+                    self.streamLoader = nil
+                    self.attach(AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]), offset: offset)
                     self.prefetchAhead(from: i)
                 }
             } catch {
@@ -775,6 +787,8 @@ final class HGPlaybackSession {
         switch playable {
         case .file(let url): loader = nil; asset = AVURLAsset(url: url)
         case .stream(let job): let l = HGStreamLoader(job); loader = l; asset = l.makeAsset()
+        case .hls(let url, let headers):
+            loader = nil; asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
         let item = AVPlayerItem(asset: asset)
         let out = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
@@ -782,7 +796,8 @@ final class HGPlaybackSession {
         item.audioTimePitchAlgorithm = .timeDomain
         let p = spare ?? AVPlayer()
         spare = nil
-        p.automaticallyWaitsToMinimizeStalling = false
+        // 黄果 HLS 纯远程缓冲：开自动等待，避免缓冲一空停住不再自起
+        p.automaticallyWaitsToMinimizeStalling = vid.hasPrefix("huangguo:")
         p.allowsExternalPlayback = true
         p.pause()
         p.replaceCurrentItem(with: item)
@@ -814,12 +829,16 @@ final class HGPlaybackSession {
     }
 
     private func preparePoster(_ vid: String, playable: HGMediaCache.Playable) async {
+        // 黄果 HLS 海报要另拉一遍分片，跟当前集抢带宽，跳过（封面盖着即可）
+        if case .hls = playable { return }
         guard posters[vid] == nil else { return }
         var loader: HGStreamLoader?
         let asset: AVURLAsset
         switch playable {
         case .file(let url): asset = AVURLAsset(url: url)
         case .stream(let job): let l = HGStreamLoader(job); loader = l; asset = l.makeAsset()
+        case .hls(let url, let headers):
+            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
@@ -840,7 +859,7 @@ final class HGPlaybackSession {
     private func loadDanmaku(_ vid: String) {
         danmakuTask?.cancel()
         danmakuVid = vid
-        guard series.source == .hongguo else { danmakuNotice = "该来源没有弹幕"; return }
+        guard series.source == .hongguo else { danmakuNotice = nil; return }   // 外源没弹幕是常态，不常显提示
         let sid = series.series_id
         danmakuTask = Task { [weak self] in
             // 时长：先等播放器给出（最多 8 秒），拿不到按 1 小时
@@ -917,6 +936,8 @@ final class HGPlaybackSession {
         if offset > 1, !(now.isFinite && abs(now - offset) < 1.5) {
             player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
+        // 黄果 HLS 开自动等待缓冲；普通源边下边播保持关
+        player.automaticallyWaitsToMinimizeStalling = episode.vid.hasPrefix("huangguo:")
         status = nil
         if suspended {
             isPlaying = false
@@ -929,6 +950,49 @@ final class HGPlaybackSession {
         }
         save(force: true)
         updateNowPlaying()
+        if !suspended { armStartWatchdog(item: item, offset: offset) }
+    }
+
+    /// 起播看门狗：activate 后位置迟迟不推进（HLS 初始缓冲没发卡顿通知 / item 静默失败时
+    /// 以前没人再喊 play，必须下滑再滑回才播）。4 秒没动先重喊 play + 接卡顿恢复；
+    /// 9 秒还没动且是黄果，现取新流重装一次（URL/auth 可能已失效）。
+    private var watchdogTask: Task<Void, Never>?
+    private var watchdogRetries = 0
+    private func armStartWatchdog(item: AVPlayerItem, offset: Double) {
+        watchdogTask?.cancel()
+        let vid = episode.vid
+        watchdogTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, !Task.isCancelled, self.player.currentItem === item,
+                  !self.stopped, !self.suspended, !self.userPaused, self.failed == nil else { return }
+            let pos = self.player.currentTime().seconds
+            guard !(pos.isFinite && pos > offset + 0.3), self.player.timeControlStatus != .playing else { return }
+            HGTrace.log("player ep\(self.index + 1) 起播看门狗：4s 未推进 pos=\(pos) status=\(item.status.rawValue) err=\(item.error?.localizedDescription ?? "-") reason=\(String(describing: self.player.reasonForWaitingToPlay))")
+            if item.status == .failed {
+                if self.watchdogRetries < 2 { self.watchdogRetries += 1; self.retry() }
+                else { self.status = nil; self.failed = "视频加载中断，请重试" }
+                return
+            }
+            self.status = "正在缓冲…"
+            self.player.playImmediately(atRate: self.effectiveRate)
+            self.recoverStall(item)
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, self.player.currentItem === item,
+                  !self.stopped, !self.suspended, !self.userPaused, self.failed == nil else { return }
+            let pos2 = self.player.currentTime().seconds
+            guard !(pos2.isFinite && pos2 > offset + 0.3), self.player.timeControlStatus != .playing else {
+                if self.status == "正在缓冲…" { self.status = nil }
+                return
+            }
+            HGTrace.log("player ep\(self.index + 1) 起播看门狗：9s 仍未推进，\(vid.hasPrefix("huangguo:") ? "现取新流重装" : "报失败")")
+            if vid.hasPrefix("huangguo:"), self.watchdogRetries < 2 {
+                self.watchdogRetries += 1
+                self.retry()
+            } else {
+                self.status = nil
+                self.failed = "视频加载中断，请重试"
+            }
+        }
     }
 
     /// 边下边播时数据没跟上：automaticallyWaitsToMinimizeStalling=false 的播放器缓冲一空就自己停（rate 归 0）、
@@ -995,6 +1059,7 @@ final class HGPlaybackSession {
             HGTrace.log("\(feedMode ? "feed" : "full") ep\(index + 1) 起播 \(Int((CACurrentMediaTime() - switchT0) * 1000))ms")
         }
         if t > 0.05 && !frameReady { frameReady = true }
+        if t > 0.5 { watchdogRetries = 0 }
         position = t
         if let d = player.currentItem?.duration.seconds, d.isFinite, d > 0 { duration = d }
         isPlaying = player.timeControlStatus != .paused

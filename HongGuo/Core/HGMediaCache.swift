@@ -8,11 +8,14 @@ actor HGMediaCache {
 
     enum Phase: Equatable { case resolving, downloading(Double), decrypting }
 
-    /// 能开播了：stream = 交给 HGStreamLoader 边下边播；file = 本地已经有整集
-    enum Playable { case stream(HGProgressive), file(URL) }
+    /// 能开播了：stream = 交给 HGStreamLoader 边下边播；file = 本地已经有整集；
+    /// hls = HLS 直连（黄果），AVPlayer 自己拉分片，不下载整集、不进缓存
+    enum Playable { case stream(HGProgressive), file(URL), hls(URL, [String: String]) }
 
     private let dir: URL
     private var inflight: [String: HGProgressive] = [:]
+    private var hlsCache: [String: (at: Date, url: URL, headers: [String: String])] = [:]
+    private var hlsInflight: [String: Task<(url: URL, headers: [String: String]), Error>] = [:]
     private var order: [String] = []
     /// 推荐缓存 10 部（横竖各 5）+ 正在看的剧前后几集
     private let keep = 24
@@ -121,6 +124,33 @@ actor HGMediaCache {
 
     /// 播放用：文件头一到就能开播，不等整集
     func stream(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> Playable {
+        if vid.hasPrefix("huangguo:") {
+            progress?(.resolving)
+            // 同一集短时间内只取一次流（standby / 海报 / 当前集会重复要），30 秒内复用
+            if source == nil, let c = hlsCache[vid], Date().timeIntervalSince(c.at) < 30 {
+                return .hls(c.url, c.headers)
+            }
+            if source == nil, let t = hlsInflight[vid] {
+                let r = try await t.value
+                return .hls(r.url, r.headers)
+            }
+            let task = Task { () throws -> (url: URL, headers: [String: String]) in
+                let src: HGSource
+                if let source { src = source } else { src = try await HGAPI.source(vid) }
+                guard let v = src.variants.first, let url = URL(string: v.url) else {
+                    throw HGError.message("黄果片源不可用")
+                }
+                var headers = v.headers ?? [:]
+                if !v.referer.isEmpty { headers["Referer"] = v.referer }
+                if !v.userAgent.isEmpty { headers["User-Agent"] = v.userAgent }
+                return (url, headers)
+            }
+            if source == nil { hlsInflight[vid] = task }
+            defer { if source == nil { hlsInflight[vid] = nil } }
+            let r = try await task.value
+            if source == nil { hlsCache[vid] = (Date(), r.url, r.headers) }
+            return .hls(r.url, r.headers)
+        }
         if let offline = HGOffline.localFile(vid) { return .file(offline) }   // 离线下载过：直接放本地
         let target = dir.appendingPathComponent("\(vid).mp4")
         if FileManager.default.fileExists(atPath: target.path) {
@@ -136,6 +166,8 @@ actor HGMediaCache {
 
     /// 等整集落地（预下、推荐存货、离线、海报）
     func file(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> URL {
+        // 黄果是 HLS 直连，没有整集文件可落：投屏 / 离线缓存走不了，明说而不是下个 m3u8 当 mp4
+        if vid.hasPrefix("huangguo:") { throw HGError.message("黄果来源暂不支持投屏和离线缓存") }
         if let offline = HGOffline.localFile(vid) { return offline }
         let target = dir.appendingPathComponent("\(vid).mp4")
         if FileManager.default.fileExists(atPath: target.path) {
@@ -157,7 +189,7 @@ actor HGMediaCache {
     }
 
     func prefetch(_ vid: String) {
-        guard inflight[vid] == nil, !FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(vid).mp4").path) else { return }
+        guard !vid.hasPrefix("huangguo:"), inflight[vid] == nil, !FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(vid).mp4").path) else { return }
         _ = job(vid, source: nil, progress: nil)
     }
 

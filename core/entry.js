@@ -12,6 +12,7 @@ import { createAccountService } from './upstream/account-session.js';
 import * as xifan from './upstream/xifan.js';
 import { fetchSinglePlay, setSingleIdentityStore } from './lv-single.cjs';
 import * as hema from './upstream/hema.js';
+import * as huangguo from './huangguo.cjs';
 import { fetchPublicFallback } from './web-fallback.cjs';
 import * as accountFeed from './account-feed.cjs';
 import * as catalogMore from './catalog-more.cjs';
@@ -31,7 +32,8 @@ function wrap(callId, task) {
 }
 const unwrap = r => { if (r && r.success === false) throw Object.assign(new Error(r.error || '加载失败'), { code: r.code || '' }); return r; };
 const controllers = new Map();
-const sourceOf = id => String(id).startsWith('xifan:') ? xifan : String(id).startsWith('hema:') ? hema : null;
+const OTHER_SOURCES = { xifan, hema, huangguo };
+const sourceOf = id => OTHER_SOURCES[String(id).split(':')[0]] || null;
 
 // 官方播放器同款请求体：count 200 + 服务端 cursor 续页（上游 requestWindow 固定 90 条且不带 cursor）。
 // 服务端按匿名设备分档下发弹幕（实测同一集：105 / 135 / 216 / 577 条，同设备档位固定）。
@@ -198,7 +200,7 @@ const normEpisodes = d => ({ series_id: String(d.series_id), series_title: Strin
 
 globalThis.HG = {
   browse(callId, category, page, genre) { wrap(callId, async () => {
-    if (category === 'xifan' || category === 'hema') return unwrap(await (category === 'xifan' ? xifan : hema).browseList({ page, genre: genre || '' }));
+    if (OTHER_SOURCES[category]) return unwrap(await OTHER_SOURCES[category].browseList({ page, genre: genre || '' }));
     return unwrap(await browseList({ category, page, genre: genre || '' }));
   }); },
   // 粘贴红果分享链接/口令里的链接 → 剧集编号。只认 URL 参数与 /player/ 路径，不跟随跳转。
@@ -221,7 +223,7 @@ globalThis.HG = {
     throw new Error('无法从链接中识别红果剧集');
   }); },
   search(callId, keyword, page, cursor, source) { wrap(callId, async () => {
-    if (source === 'xifan' || source === 'hema') return unwrap(await (source === 'xifan' ? xifan : hema).search(keyword, page));
+    if (OTHER_SOURCES[source]) return unwrap(await OTHER_SOURCES[source].search(keyword, page));
     return globalThis.HG.__searchCovered(keyword, page, cursor);
   }); },
   async __searchCovered(keyword, page, cursor) {
@@ -267,7 +269,11 @@ globalThis.HG = {
         if (other) {
           const r = await other.fetchPlayUrlSingle(String(vid));
           if (!r.url) throw Object.assign(new Error(r.error || '片源不可用'), { code: r.locked ? 'LOCKED' : '' });
-          return { vid: String(vid), variants: [{ url: r.url, contentKey: null, codec: 'h264', quality: '', userAgent: 'Mozilla/5.0', referer: '' }] };
+          const list = Array.isArray(r.variants) && r.variants.length ? r.variants : [r];
+          return { vid: String(vid), variants: list.map(v => ({ url: v.url, contentKey: null, codec: v.codec || 'h264',
+            quality: v.quality || '', userAgent: v.userAgent || r.userAgent || 'Mozilla/5.0', referer: v.referer || r.referer || '',
+            headers: v.headers || r.headers || undefined,
+            width: Number(v.width) || 0, height: Number(v.height) || 0, bitrate: Number(v.bitrate) || 0 })) };
         }
         // 红果 App 播放接口会回 HTTP 200 空包：2026-11-19 是随机四成失败，2026-11-23 起全线空包（上游 8.0 也修不回来，
         // 换官网网页播放器的公开兜底接口）。上游 8.0 内部已经轮换 6 个入口 + 节流换号，这里只再补 1 轮；

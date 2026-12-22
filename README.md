@@ -1,3 +1,9 @@
+# 红果Plus（GuoDuo 二次开发）
+
+基于上游 GuoDuo 2.0 的二次开发版：加入黄果（huangguoai.com）站源（独立分区，浏览/分类/榜单/搜索/选集/HLS 播放，封面原生解密；无登录/评论/弹幕，不支持投屏与离线缓存，核心在 `core/huangguo.cjs`，只读公开接口）；西饭、河马并入红果一栏；去掉更新提示与各类主动提示；播放页右侧菜单整合进右上角三个点。官方更新提示与 JS 热更核心已关闭，以免覆盖黄果源。App 显示名「红果Plus」，包名不变。
+
+---
+
 <p align="center">
   <img src="docs/brand/app-icon.png" width="128" alt="果多 icon">
 </p>

@@ -45,6 +45,10 @@ struct HGShelfCategory: Identifiable, Hashable {
         .init(id: "season", title: "系列剧新季", icon: "square.stack.3d.up", kind: .rank(zone: "series_album", board: "series_album_new_rank")),
         .init(id: "followed", title: "收藏最多", icon: "bookmark", kind: .rank(zone: "all", board: "ranklist_followed")),
         .init(id: "prestige", title: "臻果精选", icon: "crown", kind: .rank(zone: "all", board: "ranklist_prestige")),
+        // 西饭 / 河马并入红果一栏（专辑架里是红果榜单之后的盒子）；黄果独立分区
+        .init(id: "xifan", title: "西饭精选", icon: "play.square.stack", kind: .rank(zone: "xifan", board: "")),
+        .init(id: "hema", title: "河马精选", icon: "play.rectangle.on.rectangle", kind: .rank(zone: "hema", board: "")),
+        .init(id: "huangguo", title: "黄果", icon: "flame.fill", kind: .rank(zone: "huangguo", board: "")),
     ]
 }
 
@@ -917,7 +921,9 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
-        guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen else { preview.cancel(); return }
+        // 黄果 HLS 不做盒面预览（远程缓冲慢、交接易卡），停在封面即可，点进去正常播
+        guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen,
+              it.series.source != .huangguo else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来
         if preview.isPlaying(it.id) || preview.awaitingReturn { return }
         preview.cancel()
@@ -1126,6 +1132,8 @@ final class HGShelfPreview {
         switch playable {
         case .file(let url): asset = AVURLAsset(url: url); loader = nil
         case .stream(let job): let l = HGStreamLoader(job); loader = l; asset = l.makeAsset()
+        case .hls(let url, let headers):
+            loader = nil; asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
         let item = AVPlayerItem(asset: asset)
         // 和播放页同一套：挂好取帧输出，点进去时这台播放器原样交过去

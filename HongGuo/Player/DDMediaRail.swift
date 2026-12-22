@@ -94,6 +94,9 @@ struct DDActionRail: View {
     let items: [Item]
     /// 指定宽度（对齐首页标签栏胶囊）；nil = DouDuo 默认 50 / 54
     var width: CGFloat? = nil
+    /// 收起时只剩一颗三个点按钮，点开才展开胶囊和「更多」
+    var expanded = true
+    var onToggle: (() -> Void)? = nil
     let onMore: () -> Void
     @Environment(\.horizontalSizeClass) private var hSize
     private var railWidth: CGFloat { width ?? (hSize == .compact ? DDMedia.railWidthCompact : DDMedia.railWidthRegular) }
@@ -101,25 +104,43 @@ struct DDActionRail: View {
 
     var body: some View {
         VStack(spacing: DDMedia.actionGroupSpacing) {
-            VStack(spacing: DDMedia.actionItemSpacing) {
-                ForEach(items) { railItem($0) }
+            if let onToggle {
+                Button(action: onToggle) {
+                    Image(systemName: expanded ? "xmark" : "ellipsis")
+                        .font(.system(size: expanded ? 18 : DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: railWidth, height: railWidth)
+                        .contentShape(Circle())
+                        .ddMediaGlassCircle()
+                        .frame(width: column)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "收起菜单" : "展开菜单")
+                .accessibilityIdentifier("hg.rail.toggle")
             }
-            .padding(.vertical, 8)
-            .frame(width: railWidth)
-            .ddMediaGlassCapsule()
-            .frame(width: column)
-            Button(action: onMore) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(width: railWidth, height: railWidth)
-                    .contentShape(Circle())
-                    .ddMediaGlassCircle()
-                    .frame(width: column)
+            if expanded {
+                VStack(spacing: DDMedia.actionItemSpacing) {
+                    ForEach(items) { railItem($0) }
+                }
+                .padding(.vertical, 8)
+                .frame(width: railWidth)
+                .ddMediaGlassCapsule()
+                .frame(width: column)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                Button(action: onMore) {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: railWidth, height: railWidth)
+                        .contentShape(Circle())
+                        .ddMediaGlassCircle()
+                        .frame(width: column)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("更多")
+                .accessibilityIdentifier("hg.rail.more")
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("更多")
-            .accessibilityIdentifier("hg.rail.more")
         }
         .ddMediaLabelShadow()
     }

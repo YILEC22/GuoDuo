@@ -70,7 +70,15 @@ final class HGImageCache: @unchecked Sendable {
                     try? d.write(to: file, options: .atomic)
                 }
             }
-            guard let bytes, let img = UIImage(data: bytes) else { return nil }
+            guard let bytes else { return nil }
+            // 黄果封面是 AES-CBC 加密字节（站点图片协议，密钥写在站点公开脚本里）：
+            // 直接解不出图时试着解密，解出来就把明文写回磁盘，之后照常走缓存
+            var image = UIImage(data: bytes)
+            if image == nil, let plain = Self.decryptHuangguoCover(bytes), let img = UIImage(data: plain) {
+                image = img
+                try? plain.write(to: file, options: .atomic)
+            }
+            guard let img = image else { return nil }
             // 提前解码，滚动时不卡主线程
             let ready = img.preparingForDisplay() ?? img
             let cost = Int(ready.size.width * ready.size.height * ready.scale * ready.scale * 4)
@@ -82,6 +90,16 @@ final class HGImageCache: @unchecked Sendable {
         let img = await task.value
         lock.lock(); inflight[k] = nil; lock.unlock()
         return img
+    }
+
+    /// 黄果封面解密：AES-128-CBC、无填充，key/iv 为站点脚本里的 16 字节 ASCII 常量。
+    /// 明文尾部带填充字节，UIImage 能容忍 JPEG 结束标记后的多余数据。
+    private static func decryptHuangguoCover(_ bytes: Data) -> Data? {
+        guard bytes.count >= 16, bytes.count % 16 == 0 else { return nil }
+        return try? HGNativeCrypto.crypt(decrypt: true, algorithm: "aes-128-cbc",
+                                         key: Data("f5d965df75336270".utf8),
+                                         iv: Data("97b60394abc2fbe1".utf8),
+                                         padding: false, data: bytes)
     }
 
     /// 清理：内存 + 磁盘全部

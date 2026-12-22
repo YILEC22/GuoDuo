@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// 播放页手势说明（DouDuo DYGestureGuide 同款卡片）：第一次进播放页弹一次，点「知道了」或空白处关掉。
-/// 双指上 / 下滑的文案跟着设置里选的动作走；设置页「手势说明」可以再看一次。
+/// 播放页手势说明卡片：只在设置页「手势说明」手动打开，不自动弹。
 enum HGGestureGuide {
-    static let shownKey = "hg.gestureGuide.v2"
-
     struct Item: Identifiable, Equatable {
         let id: String
         let symbol: String
@@ -28,11 +25,6 @@ enum HGGestureGuide {
         return list
     }
 
-    static func shouldShow(stored: Bool, env: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        if env["HG_GESTURE_GUIDE"] == "1" { return true }
-        if env["HG_GESTURE_GUIDE"] == "0" { return false }
-        return !stored
-    }
 }
 
 struct HGGestureGuideCard: View {
@@ -101,38 +93,3 @@ struct HGGestureGuideCard: View {
     }
 }
 
-/// 挂在播放页上：第一次开始播放后弹
-struct HGGestureGuideOverlay: ViewModifier {
-    var eligible: Bool
-    @AppStorage(HGGestureGuide.shownKey) private var shown = false
-    @AppStorage(HGTwoFingerChoice.upKey) private var up = HGTwoFingerChoice.upDefault
-    @AppStorage(HGTwoFingerChoice.downKey) private var down = HGTwoFingerChoice.downDefault
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                if visible {
-                    HGGestureGuideCard(items: HGGestureGuide.items(up: up, down: down), onDone: dismiss)
-                        .transition(.opacity)
-                        .zIndex(10)
-                }
-            }
-            .task(id: eligible) {
-                guard eligible, HGGestureGuide.shouldShow(stored: shown) else { return }
-                try? await Task.sleep(for: .seconds(1.2))
-                guard eligible, !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.25)) { visible = true }
-            }
-    }
-
-    private func dismiss() {
-        shown = true
-        HGGestureHint.markUsed()
-        withAnimation(.easeOut(duration: 0.2)) { visible = false }
-    }
-}
-
-extension View {
-    func hgGestureGuide(eligible: Bool) -> some View { modifier(HGGestureGuideOverlay(eligible: eligible)) }
-}

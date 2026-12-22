@@ -7,11 +7,11 @@ struct HGDiscoverView: View {
     /// 频道（官方剧场同款）：找剧 = 首页推荐流 + 四个入口；真人剧 / 漫剧 / AI剧 = 分类标签行 + 推荐榜卡 + 推荐流；
     /// 系列剧 = 系列剧推荐榜；西饭 / 河马 = 其他片源。热播 / 新剧 / 热搜 / 必看…各榜都在「排行榜」里。
     enum Channel: String, CaseIterable {
-        case all = "16", real = "39", comic = "36", ai, series, xifan, hema
+        case all = "16", real = "39", comic = "36", ai, series, huangguo
         var title: String {
             switch self {
             case .all: "找剧"; case .real: "真人剧"; case .comic: "漫剧"; case .ai: "AI剧"; case .series: "系列剧"
-            case .xifan: "西饭"; case .hema: "河马"
+            case .huangguo: "黄果"
             }
         }
         /// 首页推荐流频道（不选分类时）
@@ -45,6 +45,7 @@ struct HGDiscoverView: View {
     @State private var error: String?
     @State private var openSeries: HGSeries?
     @State private var entry: Entry?
+    @State private var mergedSource: HGGenreRoute?
     @State private var tabletop = false
     @Environment(\.hgSideRail) private var sideRail
     @State private var loadedKey = ""
@@ -101,6 +102,7 @@ struct HGDiscoverView: View {
             }
         }
         .navigationDestination(item: $rankZone) { z in HGRankScreen(initialZone: z) }
+        .navigationDestination(item: $mergedSource) { HGSourceGenreScreen(route: $0) }
     }
 
     private var loadKey: String { channel.rawValue + "|" + (chip.map { "\($0.type)=\($0.id)" } ?? "") }
@@ -154,16 +156,29 @@ struct HGDiscoverView: View {
     /// 四个入口一行（官方剧场同款尺寸：约 84×36，图标 22）；宽度够就一行铺开，不够（外屏）左右滑
     private var entries: some View {
         let all = [Entry.filter, .rank, .new, .upcoming]
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { ForEach(all) { entryButton($0).frame(minWidth: 82, maxWidth: 150) } }
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { ForEach(all) { entryButton($0).frame(width: 88) } }
-                    .padding(.horizontal, 16)
+        // 西饭 / 河马并入红果一栏：找剧入口区两个子入口，进各自的全部短剧列表
+        let sources: [(HGCategory, String)] = [(.xifan, "play.square.stack"), (.hema, "play.rectangle.on.rectangle")]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(all) { entryButton($0).frame(width: 88) }
+                ForEach(sources, id: \.0) { src, icon in
+                    Button { mergedSource = HGGenreRoute(source: src, genre: HGGenre(slug: "", label: "全部短剧")) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: icon).font(.caption2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
+                                .frame(width: 22, height: 22)
+                                .background(HGTheme.accent.gradient, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
+                            Text(src.title).font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1).fixedSize()
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 36)
+                        .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall + 2, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("hg.discover.source.\(src.title)")
+                }
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .padding(.horizontal, 16)
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     /// 分类标签行（官方同款：圆角胶囊一行，放不下左右滑，最右 ⌄ 展开全部分类）
@@ -345,7 +360,7 @@ struct HGDiscoverView: View {
                 guard c == channel, chipNow == chip, gen == generation else { return }
                 results = r.results; offset = r.next; session = r.session; hasMore = r.hasMore
             } else {
-                let r = try await HGAPI.browse(c == .xifan ? .xifan : .hema, page: page)
+                let r = try await HGAPI.browse(.huangguo, page: page)
                 guard c == channel, chipNow == chip, gen == generation else { return }
                 results = r.results; hasMore = r.hasMore ?? false; page += 1
             }
@@ -813,7 +828,8 @@ struct HGSearchView: View {
                     .background(HGTheme.surface, in: Capsule())
                     .padding(.horizontal, 16)
                     Picker("来源", selection: $source) {
-                        ForEach(HGSourceKind.allCases) { Text($0.title).tag($0) }
+                        Text("红果").tag(HGSourceKind.hongguo)
+                        Text("黄果").tag(HGSourceKind.huangguo)
                     }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
                     if !suggestions.isEmpty && query != submitted {
@@ -965,8 +981,17 @@ struct HGSearchView: View {
         loading = true; error = nil; defer { loading = false }
         do {
             let r = try await HGAPI.search(submitted, source: source, page: page, cursor: cursor)
+            var merged = r.results
+            // 红果一栏含西饭 / 河马：同页并行搜两家，结果并入（失败不挡红果结果）
+            if source == .hongguo {
+                let kw = submitted, pg = page
+                async let xf = try? HGAPI.search(kw, source: .xifan, page: pg, cursor: nil)
+                async let hm = try? HGAPI.search(kw, source: .hema, page: pg, cursor: nil)
+                merged += (await xf)?.results ?? []
+                merged += (await hm)?.results ?? []
+            }
             let seen = Set(items.map(\.id))
-            items += r.results.filter { !seen.contains($0.id) }
+            items += merged.filter { !seen.contains($0.id) }
             hasMore = r.hasMore ?? false
             cursor = r.cursor; page += 1
         } catch { self.error = error.localizedDescription }

@@ -21,6 +21,8 @@ final class HGLibrary {
     private(set) var history: [Progress] = []
     private(set) var favorites: [HGSeries] = []
     private(set) var liked: Set<String> = []
+    /// 剧 → 点过赞的集 vid 集合（取消点赞时判断整剧是否还留着）
+    private var likedBySeries: [String: Set<String>] = [:]
     var rate: Float = 1.0 { didSet { UserDefaults.standard.set(rate, forKey: "hg.rate") } }
 
     private let dir: URL
@@ -73,6 +75,9 @@ final class HGLibrary {
             history = []; favorites = []
         }
         liked = Set(UserDefaults.standard.stringArray(forKey: "hg.liked.\(space)") ?? [])
+        likedBySeries = UserDefaults.standard.data(forKey: "hg.likedBySeries.\(space)")
+            .flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
+            .map { $0.mapValues(Set.init) } ?? [:]
         likedSeries = UserDefaults.standard.data(forKey: "hg.likedSeries.\(space)").flatMap { try? JSONDecoder().decode([HGSeries].self, from: $0) } ?? []
     }
 
@@ -88,7 +93,8 @@ final class HGLibrary {
     /// 观看进度上报官方账号（红果 App「继续看 / 观看历史」）；同一集 30 秒内只报一次，换集立刻报
     private var lastReport: (vid: String, at: Date)?
     func reportCloud(_ series: HGSeries, vid: String, episode: Int, position: Double, force: Bool = false) {
-        guard space != "guest", !vid.isEmpty else { return }
+        // 只有红果的进度能报回红果账号；西饭 / 河马 / 黄果只记本机
+        guard space != "guest", !vid.isEmpty, series.source == .hongguo else { return }
         if !force, let l = lastReport, l.vid == vid, Date().timeIntervalSince(l.at) < 30 { return }
         lastReport = (vid, Date())
         let sid = series.id, ms = Int(max(0, position) * 1000)
@@ -99,12 +105,18 @@ final class HGLibrary {
 
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
 
-    func toggleFavorite(_ series: HGSeries) {
-        let add = !isFavorite(series.id)
-        if add { favorites.insert(series, at: 0) } else { favorites.removeAll { $0.id == series.id } }
+    func toggleFavorite(_ series: HGSeries) { setFavorite(series, add: !isFavorite(series.id)) }
+
+    /// 明确收藏 / 取消收藏（云端收藏本机可能没有，不能用 toggle，否则会变成添加）
+    func setFavorite(_ series: HGSeries, add: Bool) {
+        if add {
+            if !isFavorite(series.id) { favorites.insert(series, at: 0) }
+        } else {
+            favorites.removeAll { $0.id == series.id }
+        }
         save()
-        // 登录了就同步到红果官方账号「追剧」书架（没登录 / 失败只记日志，本机照常）
-        guard space != "guest" else { return }
+        // 登录了就同步到红果官方账号「追剧」书架（没登录 / 失败只记日志，本机照常）；外部来源只记本机
+        guard space != "guest", series.source == .hongguo else { return }
         let id = series.id
         Task.detached { await HGAPI.syncFavorite(id, add: add) }
     }
@@ -113,17 +125,49 @@ final class HGLibrary {
     func toggleLike(_ vid: String, series: HGSeries? = nil) {
         if liked.contains(vid) {
             liked.remove(vid)
+            // 取消后这部剧没有点过赞的集了，就从「我的 → 点赞」移除（以前只删集不删剧，删不掉）
+            if let series {
+                likedBySeries[series.id]?.remove(vid)
+                if likedBySeries[series.id]?.isEmpty != false {
+                    likedBySeries[series.id] = nil
+                    likedSeries.removeAll { $0.id == series.id }
+                    saveLikedSeries()
+                }
+                saveLikedBySeries()
+            }
         } else {
             liked.insert(vid)
             // 「我的 → 点赞」按剧列：点过赞的剧放最前
-            if let series { likedSeries.removeAll { $0.id == series.id }; likedSeries.insert(series, at: 0); saveLikedSeries() }
+            if let series {
+                likedBySeries[series.id, default: []].insert(vid); saveLikedBySeries()
+                likedSeries.removeAll { $0.id == series.id }; likedSeries.insert(series, at: 0); saveLikedSeries()
+            }
         }
         UserDefaults.standard.set(Array(liked.suffix(5000)), forKey: "hg.liked.\(space)")
-        // 登录了就同步到红果官方账号（点赞数、官方 App「我的 → 点赞」）
-        guard space != "guest" else { return }
+        // 登录了就同步到红果官方账号（点赞数、官方 App「我的 → 点赞」）；外部来源只记本机
+        guard space != "guest", !vid.contains(":") else { return }
         let like = liked.contains(vid), sid = series?.id ?? ""
         Task.detached { await HGAPI.syncLike(sid, vid: vid, like: like) }
     }
+    /// 点赞页整剧移除：删剧条目 + 这部剧所有点过赞的集，并同步取消官方账号的赞
+    func removeLikedSeries(_ seriesID: String) {
+        let vids = likedBySeries[seriesID] ?? []
+        liked.subtract(vids)
+        likedBySeries[seriesID] = nil
+        likedSeries.removeAll { $0.id == seriesID }
+        saveLikedSeries(); saveLikedBySeries()
+        UserDefaults.standard.set(Array(liked.suffix(5000)), forKey: "hg.liked.\(space)")
+        guard space != "guest" else { return }
+        for vid in vids where !vid.contains(":") {
+            Task.detached { await HGAPI.syncLike(seriesID, vid: vid, like: false) }
+        }
+    }
+
+    private func saveLikedBySeries() {
+        let raw = likedBySeries.mapValues { Array($0) }
+        if let d = try? JSONEncoder().encode(raw) { UserDefaults.standard.set(d, forKey: "hg.likedBySeries.\(space)") }
+    }
+
     /// 点过赞的剧（新→旧）
     private(set) var likedSeries: [HGSeries] = []
     private func saveLikedSeries() {

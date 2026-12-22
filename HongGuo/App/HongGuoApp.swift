@@ -33,7 +33,7 @@ struct HongGuoApp: App {
             UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
         }
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
-        HGCore.startHotUpdate() // 取源核心热更新：dl.oneduo.app 有验签通过的新 hgcore.js 就换上，不用发新版
+        // 取源核心热更新已关闭：官方核心不含黄果源，换上会把黄果分区弄没
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
         DYStorageFiles.cleanLeftoversAtLaunch()
         // 离线下载：上次没下完的接着下
@@ -208,7 +208,6 @@ struct HGRootView: View {
     @State private var feed = HGFeedModel.shared
     @State private var storageDemo = false
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
-    @State private var launchUpdate: HGUpdate?
     /// 首页主题：奈飞（默认）/ 红果（旧发现页）（「我的 → 设置」切）
     @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.shelf.rawValue
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
@@ -276,8 +275,6 @@ struct HGRootView: View {
                 HGFeedModel.shared.start()
             }
             .task { _ = try? await HGAPI.accountStatus() }
-            // 我的反馈：打开 App 拉一次处理进度（有进行中的反馈才请求），有新进度「我的 → 设置」上亮提示
-            .task { try? await Task.sleep(for: .seconds(8)); await FCFeedbackStore.shared.refresh() }
             .task {
                 // 登录保活：一天碰一次官网账号接口，续期的 cookie 写回钥匙串（会话过期才登出）
                 try? await Task.sleep(for: .seconds(5))
@@ -288,17 +285,6 @@ struct HGRootView: View {
                     _ = try? await HGAPI.accountStatus()   // 会话过期被登出：库切回游客
                 }
             }
-            .task {
-                // 等首屏稳定再查，不跟推荐流抢网络
-                try? await Task.sleep(for: .seconds(3))
-                launchUpdate = await HGUpdateChecker.checkAtLaunch()
-            }
-            .sheet(item: $launchUpdate, onDismiss: nil) { u in
-                HGUpdateSheet(update: u)
-                    .onDisappear { HGUpdateChecker.dismiss(u) }
-            }
-            // 统一通知：新通知打开 App 弹一次（屏幕上有更新提示 / 播放器时先不弹）
-            .modifier(ODNoticeHost(accent: HGTheme.accent))
             .fullScreenCover(item: $router.player) { HGPlayerScreen(request: $0) }
             .onChange(of: tab) { _, t in router.currentTab = t; HGTrace.log("ui 切到 \(t.rawValue)") }
             .onChange(of: router.tabRequest) { _, t in

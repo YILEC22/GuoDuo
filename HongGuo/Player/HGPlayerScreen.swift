@@ -80,8 +80,6 @@ struct HGPlayerScreen: View {
     @AppStorage(HGCameraCutout.key) private var cameraRing = true
     @State private var immersive = HGImmersive.shared
     @State private var cleanTask: Task<Void, Never>?
-    /// 首次进视频：双指左滑进全集的动画提示（只出一次，几秒后自动消失）
-    @State private var twoFingerHint = false
     /// 完整播放页：双指左滑打开的剧详情（推荐页走 feed.openSeries，同一个详情页）
     @State private var detailShown = false
     @State private var resumeAfterDetail = false
@@ -90,6 +88,8 @@ struct HGPlayerScreen: View {
     @State private var lockBadgeExpired = false
     @State private var lockBadgeTask: Task<Void, Never>?
     @State private var showComments = false
+    /// 右上角三个点菜单：默认收起，点开才展开右侧栏（点赞 / 评论 / 收藏 / 沉浸式 / 更多）
+    @State private var railExpanded = false
     @State private var showEpisodes = false
     @State private var showMore = false
     /// 下胶囊「更多」对话框（DouDuo 概念模式）
@@ -382,8 +382,6 @@ struct HGPlayerScreen: View {
             // 推荐页滑到下一部：上一部在沉浸式就直接接着沉浸
             if feed != nil, immersiveOn, immersive.lastClean { clean = true }
         }
-        // 新手势说明卡（DouDuo 同款）：第一次进播放页弹一次
-        .hgGestureGuide(eligible: !consoleShown)
         // 看视频的页面不跟白天模式：始终深色
         .environment(\.colorScheme, .dark)
         // 详情页回来（边缘右滑 / 返回键 / 详情里点了集数）：跟推荐页一样接着放
@@ -399,7 +397,7 @@ struct HGPlayerScreen: View {
     /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
     private var wantsAutoClean: Bool {
         immersiveOn && !clean && session.isPlaying && !pausedByUser && !seeking
-            && !showMore && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick
+            && !showMore && !railExpanded && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick
     }
 
     private func scheduleClean(_ want: Bool) {
@@ -444,7 +442,6 @@ struct HGPlayerScreen: View {
     /// 双指左滑：推荐页、完整播放页都进这部剧的详情
     private func openAllEpisodes() {
         HGGestureHint.markUsed()
-        withAnimation(.easeOut(duration: 0.2)) { twoFingerHint = false }
         if let feed { feed.openSeries(session.position); return }
         // 跟推荐页 openDetail 一样：suspend（不算用户暂停，菜单 / 沉浸式不跟着动），回来 resumeIfSuspended
         if session.isPlaying { session.suspend(); resumeAfterDetail = true }
@@ -464,21 +461,6 @@ struct HGPlayerScreen: View {
         detailShown = false
     }
 
-    /// 第一次进视频：开播后弹一次双指左滑提示，4 秒后自动收
-    /// 没用过双指手势时，每次启动 App 后第一次看视频（常规模式）提示一次；半折叠由触控板自己提示
-    private func showTwoFingerHintOnce() async {
-        guard !HGGestureHint.used, !HGGestureHint.playerShown else { return }
-        for _ in 0..<30 {
-            if session.isPlaying && session.position > 0.5 { break }
-            try? await Task.sleep(for: .milliseconds(500))
-            if Task.isCancelled { return }
-        }
-        guard !HGGestureHint.used, !HGGestureHint.playerShown, !consoleShown, !Task.isCancelled else { return }
-        HGGestureHint.playerShown = true
-        withAnimation(.easeOut(duration: 0.3)) { twoFingerHint = true }
-        try? await Task.sleep(for: .seconds(4))
-        withAnimation(.easeOut(duration: 0.4)) { twoFingerHint = false }
-    }
 
     /// 沉浸式下锁定 2× 后，提示只留 5 秒；退出沉浸式或重新锁定会重新显示
     private func restartLockBadgeTimer() {
@@ -718,29 +700,24 @@ struct HGPlayerScreen: View {
 
     /// DouDuo 默认模式布局：左下信息、右侧玻璃按钮栏底部对齐，左右 12pt，底部给进度条留位；返回键是玻璃圆。
     private func chrome(_ ep: HGEpisode) -> some View {
-        // 横屏（宽 > 高）：返回键并到右侧菜单栏最上面（跟首页右侧胶囊一个位置逻辑）
-        let wide = isLandscapeWindow
-        // 返回键放到右侧菜单栏最上面：推荐页、完整播放页，外屏 / 展开、横竖屏一律这样
-        let backOnRail = true
-        _ = wide
-        // 极简：菜单栏不变；标题平时隐藏（暂停 / 按住返回键时显示），进度条画成返回键外圈
+        // 极简：标题平时隐藏（暂停 / 按住返回键时显示），进度条画成返回键外圈
         let paused = pausedByUser
         let showInfo = !minimal || peek || paused
-        // 矮屏（外屏横屏只有 ~466pt 高）：菜单栏整列放不下会顶出屏幕上沿 →
-        // 先把栏底的 56 让出来（栏往下移），还不够再整列等比缩小，保证返回键到「更多」全在屏内
-        let fit = railFit(backOnRail: backOnRail)
-        // 往下推躲信号圈：只在 Duo 外屏竖屏（信号圈伸得深）；展开 / 横屏照 DouDuo 不推
-        let push = outerPortrait ? max(0, (max(safeTop, 12) + statusClearance) - railTopY) : 0
         return ZStack(alignment: .bottom) {
+            // 顶部一行：返回键在左上，右侧菜单整合进右上角三个点，点开向下展开、再点收起
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    if !backOnRail { backButton }
+                HStack(alignment: .top, spacing: 12) {
+                    backButton
                     Spacer()
                     if let notice = session.danmakuNotice, danmakuOn {
                         Text(notice).font(.caption2).foregroundStyle(DDMedia.onMediaSecondary).ddMediaLabelShadow()
+                            .padding(.top, 16)
                     }
+                    rail
                 }
                 .padding(.horizontal, DDMedia.chromeSidePadding).padding(.top, safeTop)
+                .padding(.leading, islandDodge.leading)
+                .padding(.trailing, islandDodge.trailing)
                 Spacer()
             }
             // DouDuo TikTok 概念版：剧名 + 底部一排撑到胶囊左边（只给胶囊让位：胶囊外沿 + 8 缝），
@@ -1144,13 +1121,14 @@ struct HGPlayerScreen: View {
                            icon: immersiveOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            text: "沉浸式", glyphScale: 0.72) { toggleImmersive() })
         // 铺满按钮从右侧栏挪进「更多」（hg.more.fill）；双指捏合照样能切
-        return DDActionRail(items: items, width: railCapsuleWidth) { showMore = true }
+        return DDActionRail(items: items, width: railCapsuleWidth, expanded: railExpanded,
+                            onToggle: { withAnimation(.snappy(duration: 0.25)) { railExpanded.toggle() } }) { showMore = true }
             .overlay(alignment: .topLeading) {
                 if commentTip {
                     // 宽 0 + 右对齐：气泡从栏左边缘往左长，不会出屏
                     commentTipBubble
                         .frame(width: 0, height: 34, alignment: .trailing)
-                        .offset(x: -10, y: 92 - 17)
+                        .offset(x: -10, y: 154 - 17)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -1944,53 +1922,6 @@ extension View {
         }
     }
 }
-
-/// 首次进视频的手势提示：两个指头圆点从右往左划，循环到消失
-struct HGTwoFingerHint: View {
-    let text: String
-    var lines: [String] = []
-    @State private var go = false
-    var body: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                // 拖尾箭头
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .offset(x: -70)
-                HStack(spacing: 14) {
-                    ForEach(0..<2, id: \.self) { _ in
-                        Circle().fill(.white.opacity(0.92)).frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(.white.opacity(0.35), lineWidth: 6).scaleEffect(1.35))
-                    }
-                }
-                .offset(x: go ? -46 : 46)
-                .opacity(go ? 0.15 : 1)
-            }
-            .frame(width: 200, height: 60)
-            Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-            if !lines.isEmpty {
-                VStack(spacing: 4) {
-                    ForEach(lines, id: \.self) { Text($0) }
-                }
-                .font(.caption).foregroundStyle(.white.opacity(0.75))
-                .padding(.top, -8)
-            }
-        }
-        .padding(.horizontal, 26).padding(.vertical, 22)
-        .ddMediaGlassCapsule()
-        .ddMediaLabelShadow()
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("hg.hint.twoFinger")
-        .onAppear {
-            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: false)) { go = true }
-        }
-    }
-}
-
-
-// MARK: - 跟着播放进度刷的小视图（菜单栏本体不读进度，不跟着每 0.25 秒重算）
 
 struct HGProgressBar: View {
     let session: HGPlaybackSession

@@ -80,15 +80,17 @@ struct HGHomeRow: Identifiable, Hashable {
 }
 
 struct HGHomeView: View {
-    /// 分区（空 = 全部）。AI剧 / 系列剧放回顶部，再加西饭 / 河马；
+    /// 分区（空 = 红果，含西饭 / 河马内容行）。AI剧 / 系列剧放回顶部，黄果独立分区；
     /// 顶部按屏宽自适应——放得下几个摆几个，放不下的从后往前收进「类别」菜单最底下（`fittingPills`）
     static let zoneChips: [(id: String, name: String, genre: String)] = [
         ("human", "真人剧", "short_play"), ("comic_series_rank", "漫剧", "comic_series"),
         ("ai_playlet", "AI剧", "ai_series"), ("series_album", "系列剧", "short_play"),
-        ("xifan", "西饭", ""), ("hema", "河马", ""),
+        ("huangguo", "黄果", ""),
     ]
-    /// 西饭 / 河马是另外的片源（不走红果榜单）
-    static func otherSource(_ zone: String) -> HGCategory? { zone == "xifan" ? .xifan : zone == "hema" ? .hema : nil }
+    /// 西饭 / 河马（并入红果一栏的内容行）/ 黄果是另外的片源（不走红果榜单）
+    static func otherSource(_ zone: String) -> HGCategory? {
+        zone == "xifan" ? .xifan : zone == "hema" ? .hema : zone == "huangguo" ? .huangguo : nil
+    }
     /// 菜单里收起来的分区的图标 / 说明
     static func zoneInfo(_ id: String) -> (icon: String, note: String) {
         switch id {
@@ -97,6 +99,7 @@ struct HGHomeView: View {
         case "ai_playlet": ("sparkles", "AI 生成的短剧")
         case "series_album": ("square.stack.3d.up", "一部剧多季连播")
         case "xifan": ("play.square.stack", "西饭短剧片源")
+        case "huangguo": ("play.rectangle.on.rectangle", "黄果短剧片源")
         default: ("play.rectangle.on.rectangle", "河马短剧片源")
         }
     }
@@ -104,7 +107,7 @@ struct HGHomeView: View {
     static func fittingPills(width: CGFloat) -> Int {
         let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .medium)
         let pill = { (t: String) -> CGFloat in ceil((t as NSString).size(withAttributes: [.font: font]).width) + 32 }
-        var used = pill("类别") + 16 + pill("全部") + 8   // 类别（+ 箭头）+ 最前面的「全部」
+        var used = pill("类别") + 16 + pill("红果") + 8   // 类别（+ 箭头）+ 最前面的「全部」
         var n = 0
         for c in zoneChips {
             let w = pill(c.name) + 8
@@ -203,7 +206,10 @@ struct HGHomeView: View {
         .tint(HGTheme.textPrimary)
         .navigationTitle("首页")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: zone) { await loadHero() }
+        .task(id: zone) {
+            if zone == "xifan" || zone == "hema" { zone = ""; return }   // 旧版分区已并入红果
+            await loadHero()
+        }
         .task(id: genre) { await loadThemes() }
         .task { await loadAccountShelves() }
         .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
@@ -217,14 +223,12 @@ struct HGHomeView: View {
     private func header(top: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: chipsHidden ? 0 : 10) {
             HStack(spacing: 10) {
-                Image("AppLogo").resizable().scaledToFit().frame(height: 30)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(zoneName ?? "果多").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
+                Text(zoneName ?? "红果Plus").font(.system(size: 28, weight: .bold)).foregroundStyle(HGTheme.textPrimary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     // 选了分区不再把别的藏起来，只把选中的那个字变主题色；最前面加「全部」
-                    chip("全部", on: zone.isEmpty) { withAnimation(.snappy) { zone = "" } }
+                    chip("红果", on: zone.isEmpty) { withAnimation(.snappy) { zone = "" } }
                     ForEach(Self.zoneChips.prefix(pillCount), id: \.id) { c in
                         chip(c.name, on: zone == c.id) { withAnimation(.snappy) { zone = c.id } }
                     }
@@ -420,6 +424,17 @@ struct HGHomeView: View {
 
     // MARK: 各行
 
+    /// 西饭 / 河马并入红果一栏：各一行精选 + 题材行（题材随首行加载后补齐）
+    static func mergedSourceRows(_ model: HGHomeModel) -> [HGHomeRow] {
+        var out: [HGHomeRow] = []
+        for (zone, name) in [("xifan", "西饭"), ("hema", "河马")] {
+            out.append(.init(zone: zone, board: "", title: "\(name)精选", kind: .poster))
+            let gs = (model.sourceGenres[zone] ?? []).filter { $0.label != "都市" }.prefix(6)
+            out += gs.map { .init(zone: zone, board: $0.slug, title: "\(name) · \($0.label)", kind: .poster) }
+        }
+        return out
+    }
+
     private var rows: [HGHomeRow] {
         if zone.isEmpty {
             return [
@@ -436,7 +451,7 @@ struct HGHomeView: View {
                 .init(zone: "all", board: "ranklist_followed", title: "收藏最多", kind: .poster),
                 .init(zone: "all", board: "ranklist_prestige", title: "臻果精选", kind: .poster),
                 .init(zone: "all", board: "ranklist_subscribe", title: "即将上线", kind: .upcoming),
-            ]
+            ] + Self.mergedSourceRows(model)
         }
         // 西饭 / 河马：第一行默认题材（大海报也取它），下面按它们自己的题材一行一个
         if Self.otherSource(zone) != nil {

@@ -57,7 +57,6 @@ struct HGConsolePane: View {
     @State private var boostOn = false
     /// 上一下单击是不是切了播放（双击点赞时要撤回）
     @State private var tapToggled = false
-    @State private var hint = false
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     @AppStorage(DYDanmakuPolicy.densityKey) private var danmakuDensity = DYDanmakuPolicy.Density.standard.rawValue
     @AppStorage(DYDanmakuStyle.opacityKey) private var danmakuOpacity = 1.0
@@ -97,11 +96,6 @@ struct HGConsolePane: View {
                             .padding(.bottom, bottomPad + 10)
                             .allowsHitTesting(false)
                     }
-                    if hint {
-                        hintView.padding(.top, creaseTop + 12)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .transition(.opacity)
-                    }
                     VStack(spacing: 10) {
                         Spacer(minLength: 0)
                         if showButtons {
@@ -127,7 +121,6 @@ struct HGConsolePane: View {
         .onAppear {
             volume = AVAudioSession.sharedInstance().outputVolume
             brightness = HGScreenBrightness.value
-            showHintOnce()
         }
         .onChange(of: showButtons) { _, on in if !on { sub = nil } }
         .onChange(of: locked) { _, on in HGOrientation.setFrozen(on) }
@@ -226,7 +219,6 @@ struct HGConsolePane: View {
             },
             onSwipe: { dir in
                 if locked { showLockHint(); return }
-                dismissHint()
                 HGGestureHint.markUsed()
                 switch dir {
                 case .up: onNext()
@@ -463,42 +455,6 @@ struct HGConsolePane: View {
         .accessibilityIdentifier(a == .volume ? "hg.console.volume.hud" : "hg.console.brightness.hud")
     }
 
-    // MARK: 首次提示
-
-    private var hintView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("触控板").font(.subheadline.weight(.semibold))
-            Group {
-                Text("双指上 / 下滑：下一集 / 上一集")
-                Text("双指左滑：详情　双指右滑：返回")
-                Text("双指双击：铺满 / 完整画面")
-                Text("单指左边上下滑：亮度　右边：音量")
-                Text("单击暂停 / 继续　双击点赞　长按 2×")
-            }
-            .font(.caption).foregroundStyle(.white.opacity(0.75))
-        }
-        .foregroundStyle(.white)
-        .padding(14)
-        .background(Color(white: 0.12).opacity(0.9), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .allowsHitTesting(false)
-        .accessibilityIdentifier("hg.console.hint")
-    }
-
-    /// 没用过双指手势时，每次启动 App 后第一次在触控板上看视频提示一次（开播后再弹，6 秒收）
-    private func showHintOnce() {
-        guard !HGGestureHint.used, !HGGestureHint.consoleShown else { return }
-        HGGestureHint.consoleShown = true
-        Task { @MainActor in
-            for _ in 0..<30 where !(session.isPlaying && session.position > 0.5) {
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-            withAnimation(.easeOut(duration: 0.3)) { hint = true }
-            try? await Task.sleep(for: .seconds(6))
-            withAnimation(.easeOut(duration: 0.4)) { hint = false }
-        }
-    }
-
-    private func dismissHint() { if hint { withAnimation(.easeOut(duration: 0.2)) { hint = false } } }
 
     // MARK: 零件
 

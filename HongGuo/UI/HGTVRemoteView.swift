@@ -350,7 +350,7 @@ struct HGQRScanner: UIViewControllerRepresentable {
             NSLayoutConstraint.activate([hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                          hint.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -40)])
             AVCaptureDevice.requestAccess(for: .video) { ok in
-                DispatchQueue.main.async { ok ? self.setup() : (hint.text = "没有相机权限：设置 → 果多 → 相机") }
+                DispatchQueue.main.async { ok ? self.setup() : (hint.text = "没有相机权限：设置 → 红果Plus → 相机") }
             }
         }
 

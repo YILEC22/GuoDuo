@@ -19,7 +19,7 @@ struct HGSeries: Codable, Identifiable, Hashable {
     var upcoming: Bool? = nil
     var id: String { series_id }
     var coverURL: URL? { cover.flatMap { $0.isEmpty ? nil : URL(string: $0) } }
-    /// 红果之外的来源（西饭 / 河马）编号带前缀；弹幕和热评只有红果有。
+    /// 红果之外的来源（西饭 / 河马 / 黄果）编号带前缀；弹幕和热评只有红果有。
     var source: HGSourceKind { HGSourceKind(id: series_id) }
 
     init(series_id: String, series_title: String, cover: String? = nil, episode_count: Int? = nil, description: String? = nil, tags: [String]? = nil) {
@@ -29,10 +29,15 @@ struct HGSeries: Codable, Identifiable, Hashable {
 }
 
 enum HGSourceKind: String, CaseIterable, Identifiable {
-    case hongguo, xifan, hema
-    init(id: String) { self = id.hasPrefix("xifan:") ? .xifan : id.hasPrefix("hema:") ? .hema : .hongguo }
+    case hongguo, xifan, hema, huangguo
+    init(id: String) {
+        self = id.hasPrefix("xifan:") ? .xifan : id.hasPrefix("hema:") ? .hema
+            : id.hasPrefix("huangguo:") ? .huangguo : .hongguo
+    }
     var id: String { rawValue }
-    var title: String { switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马" } }
+    var title: String {
+        switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马"; case .huangguo: "黄果" }
+    }
 }
 
 struct HGGenre: Codable, Hashable, Identifiable {
@@ -81,6 +86,8 @@ struct HGVariant: Codable, Hashable {
     let width: Int?
     let height: Int?
     let bitrate: Int?
+    /// 额外请求头（如黄果 HLS 的 CDN 鉴权头）；其他片源没有
+    var headers: [String: String]? = nil
 }
 
 struct HGSource: Codable {
@@ -247,7 +254,7 @@ struct HGCloudFavorites: Codable { let results: [HGCloudFavorite]? }
 
 enum HGCategory: String, CaseIterable, Identifiable {
     case hot = "hot-drama", real = "real-drama", comic = "comic-drama", ai = "ai-drama", hotReal = "hot-real-drama"
-    case xifan = "xifan", hema = "hema"
+    case xifan = "xifan", hema = "hema", huangguo = "huangguo"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -258,6 +265,7 @@ enum HGCategory: String, CaseIterable, Identifiable {
         case .hotReal: return "真人热播"
         case .xifan: return "西饭"
         case .hema: return "河马"
+        case .huangguo: return "黄果"
         }
     }
     /// 只有红果分类页返回题材筛选
@@ -279,8 +287,10 @@ enum HGAPI {
 
     /// 全集列表、取流先走绿果核心（LVCore），失败再退回 JS 核心
     static func detail(_ seriesID: String) async throws -> HGDetail {
-        do { return try await LVCore.shared.detail(seriesID) }
-        catch { HGTrace.log("lvcore detail \(seriesID) 失败，退回 JS：\(error.localizedDescription)") }
+        if !seriesID.contains(":") {
+            do { return try await LVCore.shared.detail(seriesID) }
+            catch { HGTrace.log("lvcore detail \(seriesID) 失败，退回 JS：\(error.localizedDescription)") }
+        }
         return try core.decode(HGDetail.self, try await core.call("episodes", [seriesID]))
     }
 
@@ -290,7 +300,7 @@ enum HGAPI {
         #else
         let skipLV = false
         #endif
-        if !skipLV {
+        if !skipLV, !vid.contains(":") {
             do { return try await LVCore.shared.source(vid) }
             catch { HGTrace.log("lvcore source \(vid) 失败，退回 JS：\(error.localizedDescription)") }
         }
