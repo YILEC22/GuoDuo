@@ -6,10 +6,12 @@ import UIKit
 // 胶囊颜色、靠左 / 靠右在设置里改。点赞 / 评论 / 收藏放到底部一排（TikTok 摆法）。
 
 enum HGNavMetrics {
-    static let width: CGFloat = 50
+    /// 胶囊宽度（真机反馈太小不好按：50 → 58）
+    static let width: CGFloat = 58
     static let edge: CGFloat = 6
-    static let itemHeight: CGFloat = 36
-    static let padding: CGFloat = 4
+    /// 每格高度 = 点击热区高度（36 → 48，达到 48pt 热区）
+    static let itemHeight: CGFloat = 48
+    static let padding: CGFloat = 6
     static let moreTile: CGFloat = 70
     static let bubbleTail: CGFloat = 12
     static let bubbleTailBottom: CGFloat = 34
@@ -212,7 +214,7 @@ struct DYNavTintScreen: View {
                 ForEach(["info.circle", "arrow.up.left.and.arrow.down.right", "rectangle.expand.vertical", "tv", "ellipsis"],
                         id: \.self) { icon in
                     Image(systemName: icon)
-                        .font(.system(size: 17, weight: .regular, design: .rounded))
+                        .font(.system(size: 20, weight: .regular, design: .rounded))
                         .foregroundStyle(glyph.opacity(icon == "info.circle" ? 1 : 0.62))
                         .frame(width: HGNavMetrics.width, height: HGNavMetrics.itemHeight)
                 }
@@ -381,7 +383,7 @@ struct HGNavCapsule: View {
     @ViewBuilder private func cell(_ e: HGNavEntry, index i: Int) -> some View {
         Button(action: e.action) {
             Image(systemName: e.icon)
-                .font(.system(size: 19, weight: e.selected ? .semibold : .regular, design: .rounded))
+                .font(.system(size: 22, weight: e.selected ? .semibold : .regular, design: .rounded))
                 .foregroundStyle(navGlyph.opacity(e.selected ? 1 : 0.62))
                 .shadow(color: .black.opacity(glyphShadow ? 0.5 : 0), radius: 1.5, y: 0.5)
                 .opacity(touch?.current == i ? 0 : 1)
@@ -397,7 +399,7 @@ struct HGNavCapsule: View {
     @ViewBuilder private func lens(_ list: [HGNavEntry]) -> some View {
         if let t = touch {
             let e = list[t.current]
-            let d: CGFloat = 54
+            let d: CGFloat = 62
             HStack(spacing: 6) {
                 if onLeft { lensIcon(e, d: d); lensTitle(e) } else { lensTitle(e); lensIcon(e, d: d) }
             }

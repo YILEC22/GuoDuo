@@ -846,7 +846,7 @@ struct HGMineSettings: View {
     let onLogout: () -> Void
     @AppStorage("hg.bgPlay.v2") private var bgPlay = false
     @AppStorage(DYVideoAmbient.key) private var ambientLevel = DYVideoAmbient.defaultLevel
-    @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.shelf.rawValue
+    @AppStorage(HGHomeStyle.key) private var homeStyle = HGHomeStyle.classic.rawValue
     @AppStorage(HGAppearance.key) private var appearance = HGAppearance.dark.rawValue
     @AppStorage("hg.danmaku.on") private var danmakuOn = true
     @AppStorage(DYDanmakuPolicy.linesKey) private var danmakuLines = 0

@@ -27,10 +27,12 @@ struct HongGuoApp: App {
         #if DEBUG
         if let a = ProcessInfo.processInfo.environment["HG_APPEARANCE"] { UserDefaults.standard.set(a, forKey: HGAppearance.key) }
         #endif
-        // 2.0：所有人首页统一切到专辑（只切一次，之后用户自己改的照旧）
-        if !UserDefaults.standard.bool(forKey: "hg.home.style.migrated.v2") {
-            UserDefaults.standard.set(HGHomeStyle.shelf.rawValue, forKey: HGHomeStyle.key)
-            UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
+        // 首页主题默认固定红果：首次安装走 @AppStorage 默认值；覆盖安装新版时，
+        // 构建号标记与当前构建号不一致就强制切回红果（同一版本内用户手动改的保留）
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        if UserDefaults.standard.string(forKey: "hg.home.style.build") != build {
+            UserDefaults.standard.set(HGHomeStyle.classic.rawValue, forKey: HGHomeStyle.key)
+            UserDefaults.standard.set(build, forKey: "hg.home.style.build")
         }
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         // 取源核心热更新已关闭：官方核心不含Hano源，换上会把Hano分区弄没
@@ -208,8 +210,8 @@ struct HGRootView: View {
     @State private var feed = HGFeedModel.shared
     @State private var storageDemo = false
     /// 启动检查到的新版本（DouDuo 同款：关掉 / 去更新后这个版本不再自动弹）
-    /// 首页主题：奈飞（默认）/ 红果（旧发现页）（「我的 → 设置」切）
-    @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.shelf.rawValue
+    /// 首页主题：默认固定红果（旧发现页），奈飞 / 专辑在「我的 → 设置」切
+    @AppStorage(HGHomeStyle.key) private var homeStyleRaw = HGHomeStyle.classic.rawValue
     @AppStorage(HGOffline.modeKey) private var offlineMode = false
     /// 离线播放模式：首页固定用专辑架（只放下载好的剧）
     private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
