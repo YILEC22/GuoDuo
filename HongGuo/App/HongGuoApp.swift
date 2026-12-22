@@ -215,6 +215,24 @@ struct HGRootView: View {
     private var homeStyle: String { offlineMode ? HGHomeStyle.shelf.rawValue : homeStyleRaw }
     @AppStorage(HGNavMetrics.leftKey) private var capsuleLeft = false
     @State private var settingsSignedIn = false
+    private func loginSheet(_ ticket: HGTVLoginTicket) -> some View {
+        VStack(spacing: 16) {
+            Text(ticket.title).font(.title3.weight(.bold))
+            if let d = ticket.desc, !d.isEmpty { Text(d).foregroundStyle(.secondary) }
+            if let n = router.loginNote { Text(n).foregroundStyle(.secondary) }
+            Button("确认登录") {
+                Task {
+                    do { try await HGAPI.tvLoginConfirm(ticket); router.loginNote = "已确认登录"; router.loginTicket = nil }
+                    catch { router.loginNote = error.localizedDescription }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            Button("取消") { router.loginTicket = nil; router.loginNote = nil }
+        }
+        .padding(24)
+        .presentationDetents([.medium])
+    }
+
     @ViewBuilder
     private func tabContent(_ t: HGRootTab, sideRail: Bool, reserve: CGFloat) -> some View {
         let isFeed: Bool = t == .feed
@@ -226,7 +244,7 @@ struct HGRootView: View {
             .environment(\.hgSideRail, railOn)
             .environment(\.hgFeedFront, tab == .feed)
             .toolbarBackgroundVisibility(isFeed ? .hidden : .automatic, for: .tabBar)
-            .toolbarColorScheme(darkBar ? .dark : nil, for: .tabBar)
+            .toolbarColorScheme(darkBar ? ColorScheme.dark : nil, for: .tabBar)
             .toolbarVisibility(.hidden, for: .tabBar)
             .safeAreaPadding(.trailing, railOn ? reserve : 0)
     }
@@ -312,21 +330,7 @@ struct HGRootView: View {
                 }
             }
             .sheet(item: $router.loginTicket) { ticket in
-                VStack(spacing: 16) {
-                    Text(ticket.title).font(.title3.weight(.bold))
-                    if let d = ticket.desc, !d.isEmpty { Text(d).foregroundStyle(.secondary) }
-                    if let n = router.loginNote { Text(n).foregroundStyle(.secondary) }
-                    Button("确认登录") {
-                        Task {
-                            do { try await HGAPI.tvLoginConfirm(ticket); router.loginNote = "已确认登录"; router.loginTicket = nil }
-                            catch { router.loginNote = error.localizedDescription }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("取消") { router.loginTicket = nil; router.loginNote = nil }
-                }
-                .padding(24)
-                .presentationDetents([.medium])
+                loginSheet(ticket)
             }
             .sheet(item: $router.detail) { s in
                 NavigationStack { HGDetailView(series: s) }.presentationDetents([.large])

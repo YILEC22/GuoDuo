@@ -55,7 +55,7 @@ struct HGPage: Codable {
 }
 
 /// 热门搜索词（Hano /api/search/hot）
-struct HGHotWord: Codable, Identifiable, Hashable {
+struct HGHotWord: Codable, Identifiable, Hashable, Sendable {
     let word: String
     let heat: Int?
     var id: String { word }
@@ -82,7 +82,7 @@ struct HGDetail: Codable, Hashable {
     let episodes: [HGEpisode]
 }
 
-struct HGVariant: Codable, Hashable {
+struct HGVariant: Codable, Hashable, Sendable {
     let url: String
     let contentKey: String?
     let codec: String
@@ -97,7 +97,7 @@ struct HGVariant: Codable, Hashable {
     var headers: [String: String]? = nil
 }
 
-struct HGSource: Codable {
+struct HGSource: Codable, Sendable {
     let vid: String
     let variants: [HGVariant]
     var width: Int?

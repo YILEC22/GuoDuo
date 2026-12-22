@@ -176,18 +176,7 @@ struct HGDiscoverView: View {
             HStack(spacing: 8) {
                 ForEach(all) { entryButton($0).frame(width: 88) }
                 ForEach(sources, id: \.0) { src, icon in
-                    Button { mergedSource = HGGenreRoute(source: src, genre: HGGenre(slug: "", label: "全部短剧")) } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: icon).font(.caption2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
-                                .frame(width: 22, height: 22)
-                                .background(HGTheme.accent.gradient, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
-                            Text(src.title).font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1).fixedSize()
-                        }
-                        .frame(maxWidth: .infinity).frame(height: 36)
-                        .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall + 2, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("hg.discover.source.\(src.title)")
+                    sourceEntryButton(src, icon: icon)
                 }
             }
             .padding(.horizontal, 16)
@@ -296,6 +285,21 @@ struct HGDiscoverView: View {
         if let tb = c.topBoard, let r = try? await HGAPI.rank(zone: tb.zone, board: tb.board, offset: 0, session: ""), c == channel {
             top = Array(r.results.prefix(3))
         }
+    }
+
+    private func sourceEntryButton(_ src: HGCategory, icon: String) -> some View {
+        Button { mergedSource = HGGenreRoute(source: src, genre: HGGenre(slug: "", label: "全部短剧")) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.caption2.weight(.bold)).foregroundStyle(HGTheme.textPrimary)
+                    .frame(width: 22, height: 22)
+                    .background(HGTheme.accent.gradient, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall, style: .continuous))
+                Text(src.title).font(.footnote.weight(.medium)).foregroundStyle(HGTheme.textPrimary).lineLimit(1).fixedSize()
+            }
+            .frame(maxWidth: .infinity).frame(height: 36)
+            .background(HGTheme.surface, in: RoundedRectangle(cornerRadius: HGTheme.radiusSmall + 2, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("hg.discover.source.\(src.title)")
     }
 
     private func entryButton(_ e: Entry) -> some View {

@@ -224,11 +224,11 @@ struct HGMineView: View {
             return mergedHistory.filter { r in
                 // Hano记录单独成页，主历史不显示Hano
                 guard r.series_id.hasPrefix("huangguo:") == (shelf == .huangguoHistory) else { return false }
-                switch filter {
-                case .all: true
-                case .comic: (r.series.tags ?? []).contains("漫剧") || r.series_title.contains("漫")
-                case .ten: r.vid_index >= 10
+                if filter == .comic {
+                    return (r.series.tags ?? []).contains("漫剧") || r.series_title.contains("漫")
                 }
+                if filter == .ten { return r.vid_index >= 10 }
+                return true
             }.map { Cell(series: $0.series, sub: "\(max(1, $0.vid_index))集/\($0.total.map(String.init) ?? "?")集", history: $0) }
         case .favorites:
             let seen = seenIndex
@@ -250,14 +250,7 @@ struct HGMineView: View {
 
     @ViewBuilder private func grid(width: CGFloat) -> some View {
         if shelf == .huangguoHistory && huangguoLock.isLocked {
-            // 兜底：锁着时绝不渲染Hano记录（正常流程切标签时已拦截并退回历史）
-            VStack(spacing: 10) {
-                Image(systemName: "faceid").font(.title2).foregroundStyle(HGTheme.textTertiary)
-                Text("Hano记录已锁定").font(.footnote).foregroundStyle(HGTheme.textTertiary)
-                Button("验证解锁") { selectShelf(.huangguoHistory) }
-                    .font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.accent)
-            }
-            .frame(maxWidth: .infinity).padding(.vertical, 40)
+            huangguoLockedGrid
         } else {
         let full = cells
         let list = expanded || managing ? full : Array(full.prefix(Self.foldLimit))
@@ -290,22 +283,7 @@ struct HGMineView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("hg.mine.cell")
-                    .contextMenu {
-                        if shelf == .likes {
-                            Button(role: .destructive) { library.removeLikedSeries(c.id) } label: {
-                                Label("取消点赞", systemImage: "heart.slash")
-                            }
-                        } else if shelf == .favorites {
-                            Button(role: .destructive) {
-                                library.setFavorite(c.series, add: false)
-                                cloudFavorites.removeAll { $0.series_id == c.id }
-                            } label: { Label("取消收藏", systemImage: "star.slash") }
-                        } else if shelf == .history || shelf == .huangguoHistory {
-                            Button(role: .destructive) {
-                                library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
-                            } label: { Label("删除记录", systemImage: "trash") }
-                        }
-                    }
+                    .contextMenu { cellMenu(c) }
                 }
             }
             .accessibilityIdentifier(shelf == .history ? "hg.shelf.history" : "hg.shelf.\(shelf)")
@@ -324,6 +302,34 @@ struct HGMineView: View {
                 .accessibilityIdentifier("hg.mine.fold")
             }
         }
+        }
+    }
+
+    /// 兜底：锁着时绝不渲染Hano记录（正常流程切标签时已拦截并退回历史）
+    private var huangguoLockedGrid: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "faceid").font(.title2).foregroundStyle(HGTheme.textTertiary)
+            Text("Hano记录已锁定").font(.footnote).foregroundStyle(HGTheme.textTertiary)
+            Button("验证解锁") { selectShelf(.huangguoHistory) }
+                .font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.accent)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 40)
+    }
+
+    @ViewBuilder private func cellMenu(_ c: Cell) -> some View {
+        if shelf == .likes {
+            Button(role: .destructive) { library.removeLikedSeries(c.id) } label: {
+                Label("取消点赞", systemImage: "heart.slash")
+            }
+        } else if shelf == .favorites {
+            Button(role: .destructive) {
+                library.setFavorite(c.series, add: false)
+                cloudFavorites.removeAll { $0.series_id == c.id }
+            } label: { Label("取消收藏", systemImage: "star.slash") }
+        } else if shelf == .history || shelf == .huangguoHistory {
+            Button(role: .destructive) {
+                library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
+            } label: { Label("删除记录", systemImage: "trash") }
         }
     }
 
@@ -997,17 +1003,7 @@ struct HGMineSettings: View {
             }
             .listRowBackground(HGTheme.groupedRow)
 
-            Section {
-                HGSettingRow(icon: "faceid", tint: HGTheme.settingBlue, title: "Hano Face ID 锁",
-                             subtitle: "开启后进Hano专栏和Hano记录要验证本人") {
-                    Toggle("Hano Face ID 锁", isOn: Binding(
-                        get: { huangguoFaceIDLock },
-                        set: { on in Task { await huangguoLock.setEnabled(on) } }
-                    )).labelsHidden().tint(HGTheme.toggleOn)
-                        .accessibilityIdentifier("hg.settings.huangguoFaceIDLock")
-                }
-            } header: { Text("隐私") }
-            .listRowBackground(HGTheme.groupedRow)
+            huangguoLockSection
 
             Section {
                 NavigationLink { DYStorageScreen() } label: {
@@ -1050,6 +1046,24 @@ struct HGMineSettings: View {
             guard !Task.isCancelled else { return }
             await loadCacheSize()
         }
+    }
+
+    /// 开 / 关锁都要先验证本人：开关不直接改 @AppStorage，验证通过后由锁写回
+    private var huangguoLockBinding: Binding<Bool> {
+        Binding(get: { huangguoFaceIDLock },
+                set: { on in Task { await huangguoLock.setEnabled(on) } })
+    }
+
+    private var huangguoLockSection: some View {
+        Section {
+            HGSettingRow(icon: "faceid", tint: HGTheme.settingBlue, title: "Hano Face ID 锁",
+                         subtitle: "开启后进Hano专栏和Hano记录要验证本人") {
+                Toggle("Hano Face ID 锁", isOn: huangguoLockBinding)
+                    .labelsHidden().tint(HGTheme.toggleOn)
+                    .accessibilityIdentifier("hg.settings.huangguoFaceIDLock")
+            }
+        } header: { Text("隐私") }
+        .listRowBackground(HGTheme.groupedRow)
     }
 
     /// 只算缓存（封面 + 播放缓存 + 半截下载），不含 App 本体

@@ -77,7 +77,7 @@ final class HGLibrary {
         liked = Set(UserDefaults.standard.stringArray(forKey: "hg.liked.\(space)") ?? [])
         likedBySeries = UserDefaults.standard.data(forKey: "hg.likedBySeries.\(space)")
             .flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
-            .map { $0.mapValues(Set.init) } ?? [:]
+            .map { $0.mapValues { Set($0) } } ?? [:]
         likedSeries = UserDefaults.standard.data(forKey: "hg.likedSeries.\(space)").flatMap { try? JSONDecoder().decode([HGSeries].self, from: $0) } ?? []
     }
 

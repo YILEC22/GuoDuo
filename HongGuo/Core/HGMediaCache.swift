@@ -6,11 +6,11 @@ import Foundation
 actor HGMediaCache {
     static let shared = HGMediaCache()
 
-    enum Phase: Equatable { case resolving, downloading(Double), decrypting }
+    enum Phase: Equatable, Sendable { case resolving, downloading(Double), decrypting }
 
     /// 能开播了：stream = 交给 HGStreamLoader 边下边播；file = 本地已经有整集；
     /// hls = HLS 直连（Hano），AVPlayer 自己拉分片，不下载整集、不进缓存
-    enum Playable { case stream(HGProgressive), file(URL), hls(URL, [String: String]) }
+    enum Playable: Sendable { case stream(HGProgressive), file(URL), hls(URL, [String: String]) }
 
     private let dir: URL
     private var inflight: [String: HGProgressive] = [:]

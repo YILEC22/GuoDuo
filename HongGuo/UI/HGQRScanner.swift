@@ -23,8 +23,10 @@ struct HGQRScanner: UIViewControllerRepresentable {
             view.addSubview(hint)
             NSLayoutConstraint.activate([hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                          hint.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -40)])
-            AVCaptureDevice.requestAccess(for: .video) { ok in
-                DispatchQueue.main.async { ok ? self.setup() : (hint.text = "没有相机权限：设置 → 红果Plus → 相机") }
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] ok in
+                DispatchQueue.main.async {
+                    if ok { self?.setup() } else { hint.text = "没有相机权限：设置 → 红果Plus → 相机" }
+                }
             }
         }
 

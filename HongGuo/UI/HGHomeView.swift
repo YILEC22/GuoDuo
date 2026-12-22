@@ -440,10 +440,11 @@ struct HGHomeView: View {
     /// 西饭 / 河马并入红果一栏：各一行精选 + 题材行（题材随首行加载后补齐）
     static func mergedSourceRows(_ model: HGHomeModel) -> [HGHomeRow] {
         var out: [HGHomeRow] = []
-        for (zone, name) in [("xifan", "西饭"), ("hema", "河马")] {
-            out.append(.init(zone: zone, board: "", title: "\(name)精选", kind: .poster))
-            let gs = (model.sourceGenres[zone] ?? []).filter { $0.label != "都市" }.prefix(6)
-            out += gs.map { .init(zone: zone, board: $0.slug, title: "\(name) · \($0.label)", kind: .poster) }
+        let sources: [(zone: String, name: String)] = [("xifan", "西饭"), ("hema", "河马")]
+        for src in sources {
+            out.append(HGHomeRow(zone: src.zone, board: "", title: "\(src.name)精选", kind: .poster))
+            let gs: [HGGenre] = Array((model.sourceGenres[src.zone] ?? []).filter { $0.label != "都市" }.prefix(6))
+            out += gs.map { g in HGHomeRow(zone: src.zone, board: g.slug, title: "\(src.name) · \(g.label)", kind: .poster) }
         }
         return out
     }

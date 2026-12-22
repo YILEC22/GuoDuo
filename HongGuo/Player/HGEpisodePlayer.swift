@@ -619,7 +619,7 @@ final class HGPlaybackSession {
         let vid = episodes[i].vid
         // Hano standby 放太久（URL/auth 会旧）或已失败：丢弃，现取新流，不转正空壳
         if vid.hasPrefix("huangguo:"), let st = standby, st.vid == vid,
-           Date().timeIntervalSince(st.preparedAt) > 90 || st.item.status == .failed {
+           (Date().timeIntervalSince(st.preparedAt) > 90 || st.item.status == .failed) {
             HGTrace.log("full ep\(i + 1) Hano standby 过期/失败，丢弃重取")
             recycle(st); standby = nil
         }
@@ -967,7 +967,9 @@ final class HGPlaybackSession {
                   !self.stopped, !self.suspended, !self.userPaused, self.failed == nil else { return }
             let pos = self.player.currentTime().seconds
             guard !(pos.isFinite && pos > offset + 0.3), self.player.timeControlStatus != .playing else { return }
-            HGTrace.log("player ep\(self.index + 1) 起播看门狗：4s 未推进 pos=\(pos) status=\(item.status.rawValue) err=\(item.error?.localizedDescription ?? "-") reason=\(String(describing: self.player.reasonForWaitingToPlay))")
+            let waitReason = String(describing: self.player.reasonForWaitingToPlay)
+            let itemError = item.error?.localizedDescription ?? "-"
+            HGTrace.log("player ep\(self.index + 1) 起播看门狗：4s 未推进 pos=\(pos) status=\(item.status.rawValue) err=\(itemError) reason=\(waitReason)")
             if item.status == .failed {
                 if self.watchdogRetries < 2 { self.watchdogRetries += 1; self.retry() }
                 else { self.status = nil; self.failed = "视频加载中断，请重试" }

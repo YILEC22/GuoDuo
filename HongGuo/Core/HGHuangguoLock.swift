@@ -62,6 +62,7 @@ final class HGHuangguoLock {
         }
         // 生物识别不可用 / 没通过：设备密码兜底（新 context，避免复用已失败的）
         let fallback = LAContext()
+        error = nil
         guard fallback.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return false }
         return await evaluate(fallback, .deviceOwnerAuthentication, reason) == .success
     }
@@ -69,7 +70,7 @@ final class HGHuangguoLock {
     private enum AuthResult { case success, cancelled, failed }
 
     private func evaluate(_ context: LAContext, _ policy: LAPolicy, _ reason: String) async -> AuthResult {
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<AuthResult, Never>) in
             context.evaluatePolicy(policy, localizedReason: reason) { ok, error in
                 if ok {
                     continuation.resume(returning: .success)

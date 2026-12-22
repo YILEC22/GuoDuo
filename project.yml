@@ -18,6 +18,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      # 递归纳入 HongGuo 下全部文件（含新增的 HGHuangguoLock.swift / HGQRScanner.swift）。
+      # 注意：仓库里提交的 HongGuo.xcodeproj 是显式文件清单、不含新增文件，构建前必须先 xcodegen generate 重生成，否则报 cannot find type。
       - path: HongGuo
     preBuildScripts:
       - name: 打包 JS 核心

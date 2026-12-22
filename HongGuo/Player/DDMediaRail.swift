@@ -102,22 +102,40 @@ struct DDActionRail: View {
     private var railWidth: CGFloat { width ?? (hSize == .compact ? DDMedia.railWidthCompact : DDMedia.railWidthRegular) }
     private var column: CGFloat { max(DDMedia.actionColumnWidth, railWidth + 4) }
 
+    private func toggleButton(_ action: @escaping () -> Void) -> some View {
+        let glyphSize: CGFloat = expanded ? 18 : DDMedia.moreGlyphSize
+        return Button(action: action) {
+            Image(systemName: expanded ? "xmark" : "ellipsis")
+                .font(.system(size: glyphSize, weight: .regular, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: railWidth, height: railWidth)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+                .frame(width: column)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(expanded ? "收起菜单" : "展开菜单")
+        .accessibilityIdentifier("hg.rail.toggle")
+    }
+
+    private var moreButton: some View {
+        Button(action: onMore) {
+            Image(systemName: "ellipsis")
+                .font(.system(size: DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: railWidth, height: railWidth)
+                .contentShape(Circle())
+                .ddMediaGlassCircle()
+                .frame(width: column)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("更多")
+        .accessibilityIdentifier("hg.rail.more")
+    }
+
     var body: some View {
         VStack(spacing: DDMedia.actionGroupSpacing) {
-            if let onToggle {
-                Button(action: onToggle) {
-                    Image(systemName: expanded ? "xmark" : "ellipsis")
-                        .font(.system(size: expanded ? 18 : DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: railWidth, height: railWidth)
-                        .contentShape(Circle())
-                        .ddMediaGlassCircle()
-                        .frame(width: column)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? "收起菜单" : "展开菜单")
-                .accessibilityIdentifier("hg.rail.toggle")
-            }
+            if let onToggle { toggleButton(onToggle) }
             if expanded {
                 VStack(spacing: DDMedia.actionItemSpacing) {
                     ForEach(items) { railItem($0) }
@@ -127,19 +145,8 @@ struct DDActionRail: View {
                 .ddMediaGlassCapsule()
                 .frame(width: column)
                 .transition(.opacity.combined(with: .move(edge: .top)))
-                Button(action: onMore) {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: DDMedia.moreGlyphSize, weight: .regular, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: railWidth, height: railWidth)
-                        .contentShape(Circle())
-                        .ddMediaGlassCircle()
-                        .frame(width: column)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("更多")
-                .accessibilityIdentifier("hg.rail.more")
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                moreButton
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .ddMediaLabelShadow()
