@@ -8,14 +8,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
         run: |
-          ls /Applications | grep -i xcode || true
-          if [ -d /Applications/Xcode_27.2.app ]; then sudo xcode-select -s /Applications/Xcode_27.2.app; elif [ -d /Applications/Xcode_27.1.app ]; then sudo xcode-select -s /Applications/Xcode_27.1.app; fi
+          ls /Applications | grep -i xcode
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || echo /Applications/Xcode.app)"
           xcodebuild -version
       - name: Build JS core
         working-directory: core
@@ -31,7 +31,7 @@ jobs:
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           xcodegen generate
       - name: Build unsigned app
-        run: xcodebuild -project HongGuo.xcodeproj -scheme HongGuo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+        run: xcodebuild -project HongGuo.xcodeproj -scheme HongGuo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO OTHER_SWIFT_FLAGS='$(inherited) -D LEC_LEGACY_SDK' build
       - name: Package IPA
         run: |
           mkdir -p Payload
