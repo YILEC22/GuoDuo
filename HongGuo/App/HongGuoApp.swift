@@ -117,36 +117,36 @@ struct HGSideTabRail: View {
 
     /// 扫一扫（「我的」右上 / 长按 App 图标）：全屏扫码，扫完按内容分流
     var scanning = false
-    /// 连接遥控器页（带扫到的内容 = 登录码 / 遥控地址）
-    var remote: HGRemoteSheet?
+    /// 扫到红果登录码：弹确认登录
+    var loginTicket: HGTVLoginTicket?
+    var loginNote: String?
     /// 扫到红果分享链接：打开这部剧
     var detail: HGSeries?
     var scanNote: String?
     func scan() { scanning = true }
-    func openRemote(_ scanned: String? = nil) { remote = HGRemoteSheet(scanned: scanned) }
 
-    /// 扫到的内容：红果登录码 / 果多 TV 遥控地址 → 连接遥控器页；红果分享链接 → 打开剧；其它提示
+    /// 扫到的内容：红果登录码 → 确认登录；红果分享链接 → 打开剧；其它提示
     func handle(_ text: String) async {
-        if await HGAPI.isLoginQR(text) || hgParseRemoteAddress(text) != nil { openRemote(text); return }
+        if await HGAPI.isLoginQR(text) {
+            do { loginTicket = try await HGAPI.tvLoginScan(text) }
+            catch { scanNote = error.localizedDescription }
+            return
+        }
         if text.contains("http") || text.contains("hongguo") || text.contains("红果") {
             if let id = try? await HGAPI.resolveShare(text), let d = try? await HGAPI.detail(id) {
                 detail = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover, episode_count: d.episodes.count, description: d.description)
                 return
             }
         }
-        scanNote = "认不出这个二维码。能扫：电视上的遥控码 / 登录码、红果分享链接"
+        scanNote = "认不出这个二维码。能扫：红果登录码、红果分享链接"
     }
 }
 
-struct HGRemoteSheet: Identifiable { let id = UUID(); let scanned: String? }
-
-/// 长按 App 图标的快捷菜单：扫一扫 / 连接遥控器（Info.plist UIApplicationShortcutItems）
+/// 长按 App 图标的快捷菜单：扫一扫（Info.plist UIApplicationShortcutItems）
 enum HGShortcut {
     static let scan = "me.rrmm.hongguo.scan"
-    static let remote = "me.rrmm.hongguo.remote"
     @MainActor static func perform(_ type: String) {
         if type == scan { HGRootRouter.shared.scan() }
-        else if type == remote { HGRootRouter.shared.openRemote() }
     }
 }
 
@@ -290,7 +290,7 @@ struct HGRootView: View {
             .onChange(of: router.tabRequest) { _, t in
                 if let t { tab = t; router.tabRequest = nil }
             }
-            // 扫一扫（全局）：扫完分流到 连接遥控器 / 剧详情
+            // 扫一扫（全局）：扫完分流到 登录确认 / 剧详情
             .fullScreenCover(isPresented: $router.scanning) {
                 ZStack(alignment: .topTrailing) {
                     HGQRScanner { text in
@@ -306,8 +306,22 @@ struct HGRootView: View {
                     .accessibilityIdentifier("hg.scan.close")
                 }
             }
-            .sheet(item: $router.remote) { r in
-                NavigationStack { HGTVRemoteView(initialScan: r.scanned) }.presentationDetents([.large])
+            .sheet(item: $router.loginTicket) { ticket in
+                VStack(spacing: 16) {
+                    Text(ticket.title).font(.title3.weight(.bold))
+                    if let d = ticket.desc, !d.isEmpty { Text(d).foregroundStyle(.secondary) }
+                    if let n = router.loginNote { Text(n).foregroundStyle(.secondary) }
+                    Button("确认登录") {
+                        Task {
+                            do { try await HGAPI.tvLoginConfirm(ticket); router.loginNote = "已确认登录"; router.loginTicket = nil }
+                            catch { router.loginNote = error.localizedDescription }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button("取消") { router.loginTicket = nil; router.loginNote = nil }
+                }
+                .padding(24)
+                .presentationDetents([.medium])
             }
             .sheet(item: $router.detail) { s in
                 NavigationStack { HGDetailView(series: s) }.presentationDetents([.large])

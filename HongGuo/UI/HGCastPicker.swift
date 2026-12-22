@@ -1,4 +1,4 @@
-// 普通投屏的电视列表（没绑过果多 TV 时「更多 → 投到电视」弹这个）
+// 普通投屏的电视列表（「更多 → 投到电视」弹这个）
 import SwiftUI
 
 struct HGCastPicker: View {

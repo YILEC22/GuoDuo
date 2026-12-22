@@ -1,4 +1,4 @@
-// 普通投屏（没绑过果多 TV 时）：App 自己当片源，把网址推给电视，电视自己来拉。
+// 普通投屏：App 自己当片源，把网址推给电视，电视自己来拉。
 //
 // 为什么不用系统 AirPlay 列表：片子是手机本地解密的，系统只能镜像式往电视送画面；小米电视这类
 // 「仿 Apple TV 3」的接收端这种方式只收得到声音（实测）。改成推网址后同一集 H.265 有画面（实测）。
@@ -9,8 +9,47 @@
 //   改成扫本网段常见 UPnP 端口 + 读 description.xml，认 MediaRenderer。
 // - 推送：AirPlay = POST /play（二进制 plist，带 Session-ID 保持连接）；DLNA = AVTransport SetAVTransportURI + Play。
 import Foundation
+import Darwin
 import Network
 import UIKit
+
+// MARK: - 局域网工具（投屏发现用）
+
+enum HGLAN {
+    /// 本机 Wi‑Fi（en0）所在 /24 网段里除自己外的 254 个地址
+    static func subnetHosts() -> [String] {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let first = head else { return [] }
+        defer { freeifaddrs(head) }
+        var cur: UnsafeMutablePointer<ifaddrs>? = first
+        var mine: [UInt8]?
+        while let p = cur {
+            defer { cur = p.pointee.ifa_next }
+            guard let a = p.pointee.ifa_addr, a.pointee.sa_family == sa_family_t(AF_INET),
+                  String(cString: p.pointee.ifa_name) == "en0" else { continue }
+            let v = a.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            mine = [UInt8(v >> 24 & 255), UInt8(v >> 16 & 255), UInt8(v >> 8 & 255), UInt8(v & 255)]
+        }
+        guard let m = mine, m[0] != 169 else { return [] }
+        return (1...254).filter { $0 != Int(m[3]) }.map { "\(m[0]).\(m[1]).\(m[2]).\($0)" }
+    }
+
+    static func ipv4(_ addrs: [Data]) -> String? {
+        for d in addrs {
+            let ip: String? = d.withUnsafeBytes { raw -> String? in
+                guard raw.count >= MemoryLayout<sockaddr_in>.size else { return nil }
+                let sa = raw.bindMemory(to: sockaddr.self).baseAddress!
+                guard sa.pointee.sa_family == sa_family_t(AF_INET) else { return nil }
+                var sin = raw.load(as: sockaddr_in.self)
+                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                inet_ntop(AF_INET, &sin.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN))
+                return String(cString: buf)
+            }
+            if let ip { return ip }
+        }
+        return nil
+    }
+}
 
 // MARK: - 设备
 
@@ -209,7 +248,7 @@ final class HGOnce: @unchecked Sendable {
         browser = b
         let token = ObjectIdentifier(b)
         sweep = Task { [weak self] in
-            let hosts = HGTVScanner.subnetHosts()
+            let hosts = HGLAN.subnetHosts()
             let list = await Self.findDLNA(hosts)
             await MainActor.run {
                 guard let self, let cur = self.browser, ObjectIdentifier(cur) == token else { return }
@@ -244,7 +283,7 @@ final class HGOnce: @unchecked Sendable {
     nonisolated func netServiceDidResolveAddress(_ sender: NetService) {
         MainActor.assumeIsolated {
             defer { resolving.removeAll { $0 === sender } }
-            guard let ip = HGTVScanner.ipv4(sender.addresses ?? []) else { return }
+            guard let ip = HGLAN.ipv4(sender.addresses ?? []) else { return }
             var features: UInt64 = 0, model = ""
             if let txt = sender.txtRecordData() {
                 let d = NetService.dictionary(fromTXTRecord: txt)

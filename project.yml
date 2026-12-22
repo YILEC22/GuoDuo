@@ -39,8 +39,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 红果Plus需要访问本地网络，才能找到你家里的电视、安装果多 TV 和用手机遥控。
-        INFOPLIST_KEY_NSCameraUsageDescription: 扫电视上的二维码，连接果多 TV 遥控。
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 红果Plus需要访问本地网络，才能找到你家里的电视投屏。
+        INFOPLIST_KEY_NSCameraUsageDescription: 扫红果登录码或分享链接二维码。
         # 绿果 lvguo-core（Rust 静态库，Vendor/lvguo，scripts/build_lvcore.sh 重编）
         SWIFT_OBJC_BRIDGING_HEADER: HongGuo/LVCore-Bridging.h
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/lvguo"
@@ -57,16 +57,13 @@ targets:
         HGCoreHotBase: "9999"
         UIBackgroundModes: [audio]
         CADisableMinimumFrameDurationOnPhone: true
-        NSBonjourServices: ["_adb._tcp", "_guoduo._tcp", "_airplay._tcp"]
+        NSBonjourServices: ["_airplay._tcp"]
         # 长按 App 图标的菜单
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: me.rrmm.hongguo.scan
             UIApplicationShortcutItemTitle: 扫一扫
             UIApplicationShortcutItemIconSymbolName: qrcode.viewfinder
-          - UIApplicationShortcutItemType: me.rrmm.hongguo.remote
-            UIApplicationShortcutItemTitle: 连接遥控器
-            UIApplicationShortcutItemIconSymbolName: appletvremote.gen4
-        # 果多 TV 遥控接口是局域网 http（电视上跑的小服务），只放开本地网络，公网仍强制 https
+        # 投屏是局域网 http（电视接收端），只放开本地网络，公网仍强制 https
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
   HongGuoUITests:

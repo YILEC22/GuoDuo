@@ -102,7 +102,6 @@ struct HGPlayerScreen: View {
     @State private var moreSub: MoreSub?
     @State private var moreDetent: PresentationDetent = .height(360)
     /// 投到电视：绑过多台时弹选择；一台没绑过走系统投屏列表
-    @State private var castPick = false
     /// 清晰度设置（全局记住，HGQuality.current 同一个键）
     @AppStorage(HGQuality.key) private var qualityRaw = HGQuality.auto.rawValue
     private var quality: HGQuality {
@@ -330,9 +329,6 @@ struct HGPlayerScreen: View {
         .overlay(alignment: .top) {
             HGCastBanner(session: cast) { stopCast() }.padding(.top, safeTop + (feed != nil ? 44 : 8))
         }
-        .confirmationDialog("投到哪台电视", isPresented: $castPick, titleVisibility: .visible) {
-            ForEach(HGTVStore.shared.devices) { tv in Button(tv.name) { cast(to: tv) } }
-        }
         .sheet(isPresented: $showEpisodes) {
             HGEpisodeSheet(session: session) { showEpisodes = false }
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -397,7 +393,7 @@ struct HGPlayerScreen: View {
     /// 该开始数 5 秒了：沉浸式开着、菜单还在、正在播、没开着面板 / 没在拖进度
     private var wantsAutoClean: Bool {
         immersiveOn && !clean && session.isPlaying && !pausedByUser && !seeking
-            && !showMore && !railExpanded && !showComments && !showEpisodes && !detailShown && !castPickerShown && !castPick
+            && !showMore && !railExpanded && !showComments && !showEpisodes && !detailShown && !castPickerShown
     }
 
     private func scheduleClean(_ want: Bool) {
@@ -1439,13 +1435,8 @@ struct HGPlayerScreen: View {
         Task { try? await Task.sleep(for: .milliseconds(650)); withAnimation(.easeOut(duration: 0.2)) { heartBurst = false } }
     }
 
-    /// 手机 → 电视：电视从这一集这一秒接着播，手机暂停
-    private func castToTV() {
-        let tvs = HGTVStore.shared.devices
-        // 一台果多 TV 都没绑过：普通投屏（AirPlay / DLNA 推网址，电视自己来拉）
-        guard !tvs.isEmpty else { castPickerShown = true; return }
-        if tvs.count == 1 { cast(to: tvs[0]) } else { castPick = true }
-    }
+    /// 投到电视：普通投屏（AirPlay / DLNA 推网址，电视自己来拉）
+    private func castToTV() { castPickerShown = true }
 
     private func startCast(_ t: HGCastTarget) {
         let ep = session.episode, t0 = session.position
@@ -1476,13 +1467,6 @@ struct HGPlayerScreen: View {
             if !session.isPlaying { session.togglePlay() }
             flash("已收回手机")
         }
-    }
-
-    private func cast(to tv: HGRemoteTV) {
-        let s = session.series, i = session.index, t = session.position
-        if session.isPlaying { session.togglePlay() }
-        flash("正在投到 \(tv.name)…")
-        Task { flash(await HGTVHandoff.send(series: s, index: i, seconds: t, to: tv)) }
     }
 
     private func flash(_ s: String, seconds: Double = 1.4) {

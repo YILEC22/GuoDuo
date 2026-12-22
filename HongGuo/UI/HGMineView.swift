@@ -85,15 +85,6 @@ struct HGMineView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                // 遥控果多 TV：跟扫一扫并排，不用钻进设置
-                NavigationLink { HGTVRemoteView() } label: {
-                    Image(systemName: "appletvremote.gen4").font(.system(size: 21, weight: .regular))
-                        .foregroundStyle(HGTheme.textPrimary)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("遥控")
-                .accessibilityIdentifier("hg.mine.remote")
                 // 扫一扫放到「我的」右上，不用钻进设置
                 Button { HGRootRouter.shared.scan() } label: {
                     Image(systemName: "qrcode.viewfinder").font(.system(size: 22, weight: .regular))
@@ -989,18 +980,6 @@ struct HGMineSettings: View {
             } header: { Text("存储") }
             .listRowBackground(HGTheme.groupedRow)
 
-            // 乌力 wuli-tv-install：手机经 ADB 把电视版 APK 推到家里的安卓电视
-            Section {
-                NavigationLink { HGTVRemoteView() } label: {
-                    HGSettingRow(icon: "appletvremote.gen4.fill", tint: HGTheme.settingBlue, title: "连接遥控器", subtitle: "扫码 / 局域网连接果多 TV，手机电视互相接着看") { EmptyView() }
-                }
-                .accessibilityIdentifier("hg.mine.tvRemote")
-                NavigationLink { HGTVInstallView() } label: {
-                    HGSettingRow(icon: "tv.fill", tint: HGTheme.settingBlue, title: "安装到电视", subtitle: "局域网找安卓电视，一键装果多 TV") { EmptyView() }
-                }
-                .accessibilityIdentifier("hg.mine.tvInstall")
-            } header: { Text("设备") }
-            .listRowBackground(HGTheme.groupedRow)
 
 
             HGAboutSection()
