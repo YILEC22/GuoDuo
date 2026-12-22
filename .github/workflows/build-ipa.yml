@@ -24,7 +24,7 @@ jobs:
           node build.cjs
       - name: Generate app icon
         run: |
-          pip3 install --quiet pillow || pip install --quiet pillow
+          pip3 install --quiet --break-system-packages pillow
           python3 scripts/make_icon.py
       - name: Generate Xcode project
         run: |
