@@ -19,7 +19,7 @@ struct HGSeries: Codable, Identifiable, Hashable {
     var upcoming: Bool? = nil
     var id: String { series_id }
     var coverURL: URL? { cover.flatMap { $0.isEmpty ? nil : URL(string: $0) } }
-    /// 红果之外的来源（西饭 / 河马 / 黄果）编号带前缀；弹幕和热评只有红果有。
+    /// 红果之外的来源（西饭 / 河马 / Hano）编号带前缀；弹幕和热评只有红果有。
     var source: HGSourceKind { HGSourceKind(id: series_id) }
 
     init(series_id: String, series_title: String, cover: String? = nil, episode_count: Int? = nil, description: String? = nil, tags: [String]? = nil) {
@@ -36,7 +36,7 @@ enum HGSourceKind: String, CaseIterable, Identifiable {
     }
     var id: String { rawValue }
     var title: String {
-        switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马"; case .huangguo: "黄果" }
+        switch self { case .hongguo: "红果"; case .xifan: "西饭"; case .hema: "河马"; case .huangguo: "Hano" }
     }
 }
 
@@ -52,6 +52,13 @@ struct HGPage: Codable {
     let page: Int?
     let cursor: HGCursor?
     let genres: [HGGenre]?
+}
+
+/// 热门搜索词（Hano /api/search/hot）
+struct HGHotWord: Codable, Identifiable, Hashable {
+    let word: String
+    let heat: Int?
+    var id: String { word }
 }
 
 struct HGCursor: Codable, Hashable {
@@ -86,7 +93,7 @@ struct HGVariant: Codable, Hashable {
     let width: Int?
     let height: Int?
     let bitrate: Int?
-    /// 额外请求头（如黄果 HLS 的 CDN 鉴权头）；其他片源没有
+    /// 额外请求头（如Hano HLS 的 CDN 鉴权头）；其他片源没有
     var headers: [String: String]? = nil
 }
 
@@ -265,7 +272,7 @@ enum HGCategory: String, CaseIterable, Identifiable {
         case .hotReal: return "真人热播"
         case .xifan: return "西饭"
         case .hema: return "河马"
-        case .huangguo: return "黄果"
+        case .huangguo: return "Hano"
         }
     }
     /// 只有红果分类页返回题材筛选
@@ -283,6 +290,13 @@ enum HGAPI {
     static func search(_ keyword: String, source: HGSourceKind, page: Int, cursor: HGCursor?) async throws -> HGPage {
         let c = cursor.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) } ?? ""
         return try core.decode(HGPage.self, try await core.call("search", [keyword, page, c, source.rawValue]))
+    }
+
+    /// 外源热门搜索词（目前只有 Hano）；失败/没有就返回空，界面静默不显示
+    static func hotSearch(source: HGSourceKind) async -> [HGHotWord] {
+        struct R: Codable { let items: [HGHotWord] }
+        guard let r = try? core.decode(R.self, try await core.call("hotSearch", [source.rawValue])) else { return [] }
+        return r.items
     }
 
     /// 全集列表、取流先走绿果核心（LVCore），失败再退回 JS 核心

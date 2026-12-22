@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 我的（官方同款）：头像 / 昵称 / 红果号 / 关注·粉丝·获赞 → 快捷入口 → 历史 / 收藏 / 点赞 / 预约 标签 + 封面网格
 struct HGMineView: View {
-    enum Shelf: String, CaseIterable { case history = "历史", favorites = "收藏", likes = "点赞", reserve = "预约" }
+    enum Shelf: String, CaseIterable { case history = "历史", huangguoHistory = "Hano记录", favorites = "收藏", likes = "点赞", reserve = "预约" }
     enum Filter: String, CaseIterable { case all = "全部", comic = "漫剧", ten = "看10集以上" }
     @State private var library = HGLibrary.shared
     @State private var account: HGAccountStatus?
@@ -19,6 +19,7 @@ struct HGMineView: View {
     @State private var offline = HGOffline.shared
     @State private var filter: Filter = .all
     @State private var managing = false
+    @State private var huangguoLock = HGHuangguoLock.shared
 
     var body: some View {
         GeometryReader { geo in
@@ -28,7 +29,7 @@ struct HGMineView: View {
                     quickRow
                     VStack(alignment: .leading, spacing: 12) {
                         shelfTabs
-                        if shelf == .history { filterRow }
+                        if shelf == .history || shelf == .huangguoHistory { filterRow }
                         if let cloudError { Text(cloudError).font(.caption).foregroundStyle(HGTheme.textTertiary).padding(.horizontal, 16) }
                         grid(width: geo.size.width - 32)
                             .padding(.horizontal, 16)
@@ -52,6 +53,13 @@ struct HGMineView: View {
             Task { await logout() }
         }) }.presentationDetents([.large]) }
         .hgPresentsPlayer($resume)
+        .onChange(of: huangguoLock.isLocked) { _, locked in
+            // 冷启动停在Hano记录 / 切后台回来重新锁：退回历史，不露记录列表
+            if locked && shelf == .huangguoHistory { shelf = .history; managing = false }
+        }
+        .onAppear {
+            if shelf == .huangguoHistory && huangguoLock.isLocked { shelf = .history }
+        }
         .navigationDestination(item: $openDetail) { HGDetailView(series: $0) }
     }
 
@@ -168,9 +176,9 @@ struct HGMineView: View {
     // MARK: 历史 / 收藏 / 点赞 / 预约
 
     private var shelfTabs: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 22) {
+        HStack(alignment: .firstTextBaseline, spacing: 18) {
             ForEach(Shelf.allCases, id: \.self) { t in
-                Button { shelf = t; managing = false; expanded = false } label: {
+                Button { selectShelf(t) } label: {
                     Text(t.rawValue).font(t == shelf ? .headline : .subheadline)
                         .foregroundStyle(t == shelf ? HGTheme.textPrimary : HGTheme.textSecondary)
                 }
@@ -180,6 +188,14 @@ struct HGMineView: View {
             Spacer()
         }
         .padding(.horizontal, 16)
+    }
+
+    /// 切标签：进Hano记录前先过 Face ID 锁（开了的话），取消/失败停留在当前标签、不露记录列表
+    private func selectShelf(_ t: Shelf) {
+        guard t == .huangguoHistory else { shelf = t; managing = false; expanded = false; return }
+        Task {
+            if await huangguoLock.unlockIfNeeded() { shelf = t; managing = false; expanded = false }
+        }
     }
 
     private var filterRow: some View {
@@ -204,8 +220,10 @@ struct HGMineView: View {
 
     private var cells: [Cell] {
         switch shelf {
-        case .history:
+        case .history, .huangguoHistory:
             return mergedHistory.filter { r in
+                // Hano记录单独成页，主历史不显示Hano
+                guard r.series_id.hasPrefix("huangguo:") == (shelf == .huangguoHistory) else { return false }
                 switch filter {
                 case .all: true
                 case .comic: (r.series.tags ?? []).contains("漫剧") || r.series_title.contains("漫")
@@ -231,6 +249,16 @@ struct HGMineView: View {
     private static let foldLimit = 6
 
     @ViewBuilder private func grid(width: CGFloat) -> some View {
+        if shelf == .huangguoHistory && huangguoLock.isLocked {
+            // 兜底：锁着时绝不渲染Hano记录（正常流程切标签时已拦截并退回历史）
+            VStack(spacing: 10) {
+                Image(systemName: "faceid").font(.title2).foregroundStyle(HGTheme.textTertiary)
+                Text("Hano记录已锁定").font(.footnote).foregroundStyle(HGTheme.textTertiary)
+                Button("验证解锁") { selectShelf(.huangguoHistory) }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(HGTheme.accent)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 40)
+        } else {
         let full = cells
         let list = expanded || managing ? full : Array(full.prefix(Self.foldLimit))
         if list.isEmpty {
@@ -272,7 +300,7 @@ struct HGMineView: View {
                                 library.setFavorite(c.series, add: false)
                                 cloudFavorites.removeAll { $0.series_id == c.id }
                             } label: { Label("取消收藏", systemImage: "star.slash") }
-                        } else if shelf == .history {
+                        } else if shelf == .history || shelf == .huangguoHistory {
                             Button(role: .destructive) {
                                 library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
                             } label: { Label("删除记录", systemImage: "trash") }
@@ -296,11 +324,13 @@ struct HGMineView: View {
                 .accessibilityIdentifier("hg.mine.fold")
             }
         }
+        }
     }
 
     private var emptyText: String {
         switch shelf {
         case .history: "还没有观看记录"
+        case .huangguoHistory: "还没有Hano观看记录"
         case .favorites: "还没有收藏"
         case .likes: "还没有点赞"
         case .reserve: signedIn ? "还没有预约" : "登录红果账号后显示预约"
@@ -312,7 +342,7 @@ struct HGMineView: View {
     private func open(_ c: Cell) {
         if managing {
             switch shelf {
-            case .history: library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
+            case .history, .huangguoHistory: library.removeHistory(c.id); cloud.removeAll { $0.series_id == c.id }
             case .favorites:
                 library.setFavorite(c.series, add: false)
                 cloudFavorites.removeAll { $0.series_id == c.id }   // 云端那份也乐观移除，不等刷新
@@ -725,7 +755,7 @@ struct HGSeriesListScreen: View {
             LazyVGrid(columns: columns, spacing: 18) {
                 switch kind {
                 case .history:
-                    ForEach(library.history, id: \.series.id) { p in
+                    ForEach(library.history.filter { !$0.series.id.hasPrefix("huangguo:") }, id: \.series.id) { p in
                         NavigationLink(value: p.series) { HGSeriesCard(series: p.series, subtitle: "看到第 \(p.episodeIndex + 1) 集") }
                             .buttonStyle(.plain)
                             .contextMenu { Button("删除记录", systemImage: "trash", role: .destructive) { library.removeHistory(p.series.id) } }
@@ -825,6 +855,8 @@ struct HGMineSettings: View {
     @AppStorage(HGTwoFingerChoice.downKey) private var twoDown = HGTwoFingerChoice.downDefault.rawValue
     @AppStorage(HGNowPlaying.key) private var nowPlayingCard = true
     @State private var cacheBytes: Int64?
+    @AppStorage(HGHuangguoLock.enabledKey) private var huangguoFaceIDLock = false
+    @State private var huangguoLock = HGHuangguoLock.shared
 
     var body: some View {
         settingsList
@@ -966,6 +998,18 @@ struct HGMineSettings: View {
             .listRowBackground(HGTheme.groupedRow)
 
             Section {
+                HGSettingRow(icon: "faceid", tint: HGTheme.settingBlue, title: "Hano Face ID 锁",
+                             subtitle: "开启后进Hano专栏和Hano记录要验证本人") {
+                    Toggle("Hano Face ID 锁", isOn: Binding(
+                        get: { huangguoFaceIDLock },
+                        set: { on in Task { await huangguoLock.setEnabled(on) } }
+                    )).labelsHidden().tint(HGTheme.toggleOn)
+                        .accessibilityIdentifier("hg.settings.huangguoFaceIDLock")
+                }
+            } header: { Text("隐私") }
+            .listRowBackground(HGTheme.groupedRow)
+
+            Section {
                 NavigationLink { DYStorageScreen() } label: {
                     HGSettingRow(icon: "externaldrive.fill", tint: HGTheme.settingGreen, title: "缓存管理", subtitle: "封面、播放缓存") {
                         if let cacheBytes {
@@ -982,7 +1026,6 @@ struct HGMineSettings: View {
 
 
 
-            HGAboutSection()
 
             if signedIn {
                 Section {

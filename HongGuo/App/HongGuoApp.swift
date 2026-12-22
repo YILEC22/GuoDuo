@@ -33,7 +33,7 @@ struct HongGuoApp: App {
             UserDefaults.standard.set(true, forKey: "hg.home.style.migrated.v2")
         }
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
-        // 取源核心热更新已关闭：官方核心不含黄果源，换上会把黄果分区弄没
+        // 取源核心热更新已关闭：官方核心不含Hano源，换上会把Hano分区弄没
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
         DYStorageFiles.cleanLeftoversAtLaunch()
         // 离线下载：上次没下完的接着下

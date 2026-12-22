@@ -80,14 +80,14 @@ struct HGHomeRow: Identifiable, Hashable {
 }
 
 struct HGHomeView: View {
-    /// 分区（空 = 红果，含西饭 / 河马内容行）。AI剧 / 系列剧放回顶部，黄果独立分区；
+    /// 分区（空 = 红果，含西饭 / 河马内容行）。AI剧 / 系列剧放回顶部，Hano独立分区；
     /// 顶部按屏宽自适应——放得下几个摆几个，放不下的从后往前收进「类别」菜单最底下（`fittingPills`）
     static let zoneChips: [(id: String, name: String, genre: String)] = [
         ("human", "真人剧", "short_play"), ("comic_series_rank", "漫剧", "comic_series"),
         ("ai_playlet", "AI剧", "ai_series"), ("series_album", "系列剧", "short_play"),
-        ("huangguo", "黄果", ""),
+        ("huangguo", "Hano", ""),
     ]
-    /// 西饭 / 河马（并入红果一栏的内容行）/ 黄果是另外的片源（不走红果榜单）
+    /// 西饭 / 河马（并入红果一栏的内容行）/ Hano是另外的片源（不走红果榜单）
     static func otherSource(_ zone: String) -> HGCategory? {
         zone == "xifan" ? .xifan : zone == "hema" ? .hema : zone == "huangguo" ? .huangguo : nil
     }
@@ -99,7 +99,7 @@ struct HGHomeView: View {
         case "ai_playlet": ("sparkles", "AI 生成的短剧")
         case "series_album": ("square.stack.3d.up", "一部剧多季连播")
         case "xifan": ("play.square.stack", "西饭短剧片源")
-        case "huangguo": ("play.rectangle.on.rectangle", "黄果短剧片源")
+        case "huangguo": ("play.rectangle.on.rectangle", "Hano短剧片源")
         default: ("play.rectangle.on.rectangle", "河马短剧片源")
         }
     }
@@ -120,6 +120,7 @@ struct HGHomeView: View {
 
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
+    @State private var huangguoLock = HGHuangguoLock.shared
     @AppStorage("hg.home.zone") private var zone = ""
     @State private var themes: [String: [HGFindOption]] = [:]
     @State private var heroTint: Color = HGTheme.background
@@ -208,7 +209,13 @@ struct HGHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: zone) {
             if zone == "xifan" || zone == "hema" { zone = ""; return }   // 旧版分区已并入红果
+            // 上次停在Hano、这次冷启动还没验证：先回红果，点Hano药丸验证后再进
+            if zone == "huangguo" && huangguoLock.isLocked { zone = ""; return }
             await loadHero()
+        }
+        .onChange(of: huangguoLock.isLocked) { _, locked in
+            // 切后台回来重新锁上时正停在Hano分区：退回红果，不露Hano内容
+            if locked && zone == "huangguo" { zone = "" }
         }
         .task(id: genre) { await loadThemes() }
         .task { await loadAccountShelves() }
@@ -228,9 +235,9 @@ struct HGHomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     // 选了分区不再把别的藏起来，只把选中的那个字变主题色；最前面加「全部」
-                    chip("红果", on: zone.isEmpty) { withAnimation(.snappy) { zone = "" } }
+                    chip("红果", on: zone.isEmpty) { selectZone("") }
                     ForEach(Self.zoneChips.prefix(pillCount), id: \.id) { c in
-                        chip(c.name, on: zone == c.id) { withAnimation(.snappy) { zone = c.id } }
+                        chip(c.name, on: zone == c.id) { selectZone(c.id) }
                     }
                     categoryMenu
                 }
@@ -277,6 +284,12 @@ struct HGHomeView: View {
         }
     }
 
+    /// 切分区：进Hano专栏前先过 Face ID 锁（开了的话），取消/失败停留在当前分区
+    private func selectZone(_ id: String) {
+        guard id == "huangguo" else { withAnimation(.snappy) { zone = id }; return }
+        Task { if await huangguoLock.unlockIfNeeded() { withAnimation(.snappy) { zone = id } } }
+    }
+
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.subheadline.weight(on ? .bold : .medium)).foregroundStyle(on ? HGTheme.accent : HGTheme.textPrimary)
@@ -296,7 +309,7 @@ struct HGHomeView: View {
                 Section("更多分区") {
                     ForEach(hidden, id: \.id) { c in
                         let info = Self.zoneInfo(c.id)
-                        Button { withAnimation(.snappy) { zone = c.id } } label: {
+                        Button { selectZone(c.id) } label: {
                             Image(systemName: zone == c.id ? "checkmark" : info.icon)
                             Text(c.name)
                             Text(info.note)
@@ -366,7 +379,7 @@ struct HGHomeView: View {
     // MARK: 继续观看 / 我的追剧
 
     private var continueItems: [HGCloudHistoryRow] {
-        let local = library.history.map { p in
+        let local = library.history.filter { !$0.series.id.hasPrefix("huangguo:") }.map { p in
             HGCloudHistoryRow(series_id: p.series.id, series_title: p.series.series_title, cover: p.series.cover,
                               episode_id: "", vid_index: p.episodeIndex + 1, currentTime: p.position,
                               total: p.series.episode_count, updatedAt: p.updatedAt.timeIntervalSince1970 * 1000)

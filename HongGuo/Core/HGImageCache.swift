@@ -71,7 +71,7 @@ final class HGImageCache: @unchecked Sendable {
                 }
             }
             guard let bytes else { return nil }
-            // 黄果封面是 AES-CBC 加密字节（站点图片协议，密钥写在站点公开脚本里）：
+            // Hano封面是 AES-CBC 加密字节（站点图片协议，密钥写在站点公开脚本里）：
             // 直接解不出图时试着解密，解出来就把明文写回磁盘，之后照常走缓存
             var image = UIImage(data: bytes)
             if image == nil, let plain = Self.decryptHuangguoCover(bytes), let img = UIImage(data: plain) {
@@ -92,7 +92,7 @@ final class HGImageCache: @unchecked Sendable {
         return img
     }
 
-    /// 黄果封面解密：AES-128-CBC、无填充，key/iv 为站点脚本里的 16 字节 ASCII 常量。
+    /// Hano封面解密：AES-128-CBC、无填充，key/iv 为站点脚本里的 16 字节 ASCII 常量。
     /// 明文尾部带填充字节，UIImage 能容忍 JPEG 结束标记后的多余数据。
     private static func decryptHuangguoCover(_ bytes: Data) -> Data? {
         guard bytes.count >= 16, bytes.count % 16 == 0 else { return nil }

@@ -41,6 +41,7 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: 红果Plus需要访问本地网络，才能找到你家里的电视投屏。
         INFOPLIST_KEY_NSCameraUsageDescription: 扫红果登录码或分享链接二维码。
+        INFOPLIST_KEY_NSFaceIDUsageDescription: 用于解锁Hano专栏。
         # 绿果 lvguo-core（Rust 静态库，Vendor/lvguo，scripts/build_lvcore.sh 重编）
         SWIFT_OBJC_BRIDGING_HEADER: HongGuo/LVCore-Bridging.h
         HEADER_SEARCH_PATHS: "$(inherited) $(SRCROOT)/Vendor/lvguo"

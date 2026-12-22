@@ -617,10 +617,10 @@ final class HGPlaybackSession {
         aheadTask?.cancel()
         clock = DYDanmakuClock()
         let vid = episodes[i].vid
-        // 黄果 standby 放太久（URL/auth 会旧）或已失败：丢弃，现取新流，不转正空壳
+        // Hano standby 放太久（URL/auth 会旧）或已失败：丢弃，现取新流，不转正空壳
         if vid.hasPrefix("huangguo:"), let st = standby, st.vid == vid,
            Date().timeIntervalSince(st.preparedAt) > 90 || st.item.status == .failed {
-            HGTrace.log("full ep\(i + 1) 黄果 standby 过期/失败，丢弃重取")
+            HGTrace.log("full ep\(i + 1) Hano standby 过期/失败，丢弃重取")
             recycle(st); standby = nil
         }
         // 下一集 / 上一集的播放器已经挂在那一页上：直接转正，不重新装片源（滑动中画面不断、环境光不重来）
@@ -796,7 +796,7 @@ final class HGPlaybackSession {
         item.audioTimePitchAlgorithm = .timeDomain
         let p = spare ?? AVPlayer()
         spare = nil
-        // 黄果 HLS 纯远程缓冲：开自动等待，避免缓冲一空停住不再自起
+        // Hano HLS 纯远程缓冲：开自动等待，避免缓冲一空停住不再自起
         p.automaticallyWaitsToMinimizeStalling = vid.hasPrefix("huangguo:")
         p.allowsExternalPlayback = true
         p.pause()
@@ -829,7 +829,7 @@ final class HGPlaybackSession {
     }
 
     private func preparePoster(_ vid: String, playable: HGMediaCache.Playable) async {
-        // 黄果 HLS 海报要另拉一遍分片，跟当前集抢带宽，跳过（封面盖着即可）
+        // Hano HLS 海报要另拉一遍分片，跟当前集抢带宽，跳过（封面盖着即可）
         if case .hls = playable { return }
         guard posters[vid] == nil else { return }
         var loader: HGStreamLoader?
@@ -936,7 +936,7 @@ final class HGPlaybackSession {
         if offset > 1, !(now.isFinite && abs(now - offset) < 1.5) {
             player.seek(to: CMTime(seconds: offset, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
-        // 黄果 HLS 开自动等待缓冲；普通源边下边播保持关
+        // Hano HLS 开自动等待缓冲；普通源边下边播保持关
         player.automaticallyWaitsToMinimizeStalling = episode.vid.hasPrefix("huangguo:")
         status = nil
         if suspended {
@@ -955,7 +955,7 @@ final class HGPlaybackSession {
 
     /// 起播看门狗：activate 后位置迟迟不推进（HLS 初始缓冲没发卡顿通知 / item 静默失败时
     /// 以前没人再喊 play，必须下滑再滑回才播）。4 秒没动先重喊 play + 接卡顿恢复；
-    /// 9 秒还没动且是黄果，现取新流重装一次（URL/auth 可能已失效）。
+    /// 9 秒还没动且是Hano，现取新流重装一次（URL/auth 可能已失效）。
     private var watchdogTask: Task<Void, Never>?
     private var watchdogRetries = 0
     private func armStartWatchdog(item: AVPlayerItem, offset: Double) {

@@ -226,6 +226,13 @@ globalThis.HG = {
     if (OTHER_SOURCES[source]) return unwrap(await OTHER_SOURCES[source].search(keyword, page));
     return globalThis.HG.__searchCovered(keyword, page, cursor);
   }); },
+  // 外源热门搜索词（目前只有 Hano 有）；没有的源返回空列表，原生静默不显示
+  hotSearch(callId, source) { wrap(callId, async () => {
+    const other = OTHER_SOURCES[source];
+    if (!other?.hotSearch) return { items: [] };
+    const r = await other.hotSearch();
+    return { items: Array.isArray(r?.items) ? r.items : [] };
+  }); },
   async __searchCovered(keyword, page, cursor) {
     // 搜索结果封面：上游 appCover 把 HEIC 封面直接丢成空串 → 这里截一份原始返回，按 series_id 补成公开 JPEG（不改上游文件）
     const raw = new Map();

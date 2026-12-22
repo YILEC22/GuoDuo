@@ -45,10 +45,10 @@ struct HGShelfCategory: Identifiable, Hashable {
         .init(id: "season", title: "系列剧新季", icon: "square.stack.3d.up", kind: .rank(zone: "series_album", board: "series_album_new_rank")),
         .init(id: "followed", title: "收藏最多", icon: "bookmark", kind: .rank(zone: "all", board: "ranklist_followed")),
         .init(id: "prestige", title: "臻果精选", icon: "crown", kind: .rank(zone: "all", board: "ranklist_prestige")),
-        // 西饭 / 河马并入红果一栏（专辑架里是红果榜单之后的盒子）；黄果独立分区
+        // 西饭 / 河马并入红果一栏（专辑架里是红果榜单之后的盒子）；Hano独立分区
         .init(id: "xifan", title: "西饭精选", icon: "play.square.stack", kind: .rank(zone: "xifan", board: "")),
         .init(id: "hema", title: "河马精选", icon: "play.rectangle.on.rectangle", kind: .rank(zone: "hema", board: "")),
-        .init(id: "huangguo", title: "黄果", icon: "flame.fill", kind: .rank(zone: "huangguo", board: "")),
+        .init(id: "huangguo", title: "Hano", icon: "flame.fill", kind: .rank(zone: "huangguo", board: "")),
     ]
 }
 
@@ -192,6 +192,7 @@ struct HGShelfGeometry: Equatable {
 struct HGShelfHome: View {
     @State private var model = HGHomeModel.shared
     @State private var library = HGLibrary.shared
+    @State private var huangguoLock = HGHuangguoLock.shared
     @State private var preview = HGShelfPreview.shared
     @AppStorage("hg.shelf.category") private var categoryID = ""
     @State private var cloud: [HGCloudHistoryRow] = []
@@ -232,7 +233,9 @@ struct HGShelfHome: View {
 
     private var category: HGShelfCategory {
         if offlineMode { return .offline }
-        if let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
+        // 上次停在Hano、还没验证（冷启动 / 切后台回来重新锁）：先按没选过处理，不露Hano盒子
+        if !(categoryID == "huangguo" && huangguoLock.isLocked),
+           let c = HGShelfCategory.all.first(where: { $0.id == categoryID }) { return c }
         // 没选过：有观看记录先给继续观看，没有给今日热播
         return continueItems.isEmpty ? HGShelfCategory.all[2] : HGShelfCategory.all[0]
     }
@@ -383,6 +386,9 @@ struct HGShelfHome: View {
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
         .onChange(of: category.id) { _, _ in position = 0; anchorID = nil; frozenOrder = continueItems.map(\.series_id) }
+        .onChange(of: huangguoLock.isLocked) { _, locked in
+            if locked && categoryID == "huangguo" { categoryID = "" }
+        }
         .onChange(of: continueItems.map(\.series_id)) { old, ids in
             // 冻结用变化前的顺序（变化后的已经把刚看的挪到最前了）
             if frozenOrder.isEmpty { frozenOrder = old.isEmpty ? ids : old }
@@ -719,7 +725,7 @@ struct HGShelfHome: View {
                         let n = all.count
                         let next = (categoryIndex + (dx < 0 ? 1 : n - 1)) % n
                         HGShelfHaptics.shared.tick()
-                        withAnimation(.easeInOut(duration: 0.28)) { categoryID = all[next].id }
+                        selectCategory(all[next].id)
                     }
             )
             .accessibilityElement(children: .combine)
@@ -756,7 +762,7 @@ struct HGShelfHome: View {
                     let on = c.id == category.id
                     Button {
                         HGShelfHaptics.shared.tick()
-                        withAnimation(.easeInOut(duration: 0.28)) { categoryID = c.id }
+                        selectCategory(c.id)
                         setDock(false)
                     } label: {
                         HStack(spacing: 9) {
@@ -783,6 +789,19 @@ struct HGShelfHome: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 10)
+        }
+    }
+
+    /// 切分类：进Hano盒子前先过 Face ID 锁（开了的话），取消/失败停留在当前分类
+    private func selectCategory(_ id: String) {
+        guard id == "huangguo" else {
+            withAnimation(.easeInOut(duration: 0.28)) { categoryID = id }
+            return
+        }
+        Task {
+            if await huangguoLock.unlockIfNeeded() {
+                withAnimation(.easeInOut(duration: 0.28)) { categoryID = id }
+            }
         }
     }
 
@@ -836,7 +855,7 @@ struct HGShelfHome: View {
     // MARK: 数据
 
     private var continueItems: [HGCloudHistoryRow] {
-        let local = library.history.map { p in
+        let local = library.history.filter { !$0.series.id.hasPrefix("huangguo:") }.map { p in
             HGCloudHistoryRow(series_id: p.series.id, series_title: p.series.series_title, cover: p.series.cover,
                               episode_id: "", vid_index: p.episodeIndex + 1, currentTime: p.position,
                               total: p.series.episode_count, updatedAt: p.updatedAt.timeIntervalSince1970 * 1000)
@@ -921,7 +940,7 @@ struct HGShelfHome: View {
 
     /// 停在一盒上就开始放（不再额外等：取详情、片源、缓冲本身就要时间）；续播的从断点放
     private func autoPreview() async {
-        // 黄果 HLS 不做盒面预览（远程缓冲慢、交接易卡），停在封面即可，点进去正常播
+        // Hano HLS 不做盒面预览（远程缓冲慢、交接易卡），停在封面即可，点进去正常播
         guard autoplay, let it = selectedItem, settledID != nil, it.series.upcoming != true, !dockOpen,
               it.series.source != .huangguo else { preview.cancel(); return }
         // 从播放页退回来：盒面已经接回了那台播放器在放，别重来

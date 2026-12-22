@@ -11,7 +11,7 @@ struct HGDiscoverView: View {
         var title: String {
             switch self {
             case .all: "找剧"; case .real: "真人剧"; case .comic: "漫剧"; case .ai: "AI剧"; case .series: "系列剧"
-            case .huangguo: "黄果"
+            case .huangguo: "Hano"
             }
         }
         /// 首页推荐流频道（不选分类时）
@@ -36,6 +36,7 @@ struct HGDiscoverView: View {
         var icon: String { switch self { case .filter: "line.3.horizontal.decrease"; case .rank: "flame.fill"; case .new: "play.fill"; case .upcoming: "calendar" } }
     }
     @AppStorage("hg.discover.channel") private var channel: Channel = .all
+    @State private var huangguoLock = HGHuangguoLock.shared
     @State private var items: [HGSeries] = []
     @State private var offset = 0
     @State private var session = ""
@@ -88,6 +89,13 @@ struct HGDiscoverView: View {
             await reload()
         }
         .task(id: channel) { await loadChipsAndTop() }
+        .onChange(of: huangguoLock.isLocked) { _, locked in
+            // 冷启动停在Hano频道 / 切后台回来重新锁：退回找剧，不露Hano内容
+            if locked && channel == .huangguo { channel = .all }
+        }
+        .onAppear {
+            if channel == .huangguo && huangguoLock.isLocked { channel = .all }
+        }
         .onChange(of: channel) { _, _ in chip = nil; showAllChips = false }
         .toolbarVisibility(tabletop ? .automatic : .hidden, for: .navigationBar)
         .navigationTitle("发现")
@@ -141,7 +149,7 @@ struct HGDiscoverView: View {
         HStack(alignment: .firstTextBaseline, spacing: spacing) {
             ForEach(Channel.allCases, id: \.self) { c in
                 let on = c == channel
-                Button { channel = c } label: {
+                Button { selectChannel(c) } label: {
                     Text(c.title)
                         .font(on ? .title2.weight(.bold) : .title3)
                         .foregroundStyle(on ? HGTheme.textPrimary : HGTheme.textSecondary)
@@ -151,6 +159,12 @@ struct HGDiscoverView: View {
                 .accessibilityIdentifier("hg.channel.\(c.title)")
             }
         }
+    }
+
+    /// 切频道：进Hano频道前先过 Face ID 锁（开了的话），取消/失败停留在当前频道
+    private func selectChannel(_ c: Channel) {
+        guard c == .huangguo else { channel = c; return }
+        Task { if await huangguoLock.unlockIfNeeded() { channel = c } }
     }
 
     /// 四个入口一行（官方剧场同款尺寸：约 84×36，图标 22）；宽度够就一行铺开，不够（外屏）左右滑
@@ -803,7 +817,10 @@ struct HGSearchView: View {
     @State private var suggestions: [HGSuggestItem] = []
     /// 没输入时：热门搜索 + 为你推荐
     @State private var home = HGHomeModel.shared
+    /// Hano 热门搜索词（选 Hano 源时加载，失败静默为空）
+    @State private var hanoHot: [HGHotWord] = []
     @State private var playing: HGPlayerRequest?
+    @State private var huangguoLock = HGHuangguoLock.shared
     @FocusState private var focused: Bool
     @State private var linked: HGSeries?
 
@@ -827,9 +844,9 @@ struct HGSearchView: View {
                     .padding(.horizontal, 14).frame(height: 42)
                     .background(HGTheme.surface, in: Capsule())
                     .padding(.horizontal, 16)
-                    Picker("来源", selection: $source) {
+                    Picker("来源", selection: sourceBinding) {
                         Text("红果").tag(HGSourceKind.hongguo)
-                        Text("黄果").tag(HGSourceKind.huangguo)
+                        Text("Hano").tag(HGSourceKind.huangguo)
                     }
                     .pickerStyle(.segmented).padding(.horizontal, 16)
                     if !suggestions.isEmpty && query != submitted {
@@ -844,6 +861,8 @@ struct HGSearchView: View {
                         .padding(.horizontal, 16)
                     } else if submitted.isEmpty && source == .hongguo {
                         discoverIdle(width: geo.size.width)
+                    } else if submitted.isEmpty && source == .huangguo && !hanoHot.isEmpty {
+                        hanoIdle
                     } else {
                         if let error { Text(error).font(.footnote).foregroundStyle(HGTheme.textSecondary).padding(.horizontal, 16) }
                         if items.isEmpty && !loading && error == nil {
@@ -879,7 +898,49 @@ struct HGSearchView: View {
             await home.load("all", "ranklist_hot_sc")
         }
         .hgPresentsPlayer($playing)
-        .onChange(of: source) { _, _ in Task { await load(more: false) } }
+        .onChange(of: source) { _, newSource in
+            Task { await load(more: false) }
+            // 切到 Hano（已过 Face ID 锁）才拉热门词；锁着时不请求、不显示
+            if newSource == .huangguo && !huangguoLock.isLocked {
+                Task { hanoHot = await HGAPI.hotSearch(source: .huangguo) }
+            }
+        }
+        .onChange(of: huangguoLock.isLocked) { _, locked in
+            if locked { hanoHot = []; if source == .huangguo { source = .hongguo } }
+        }
+    }
+
+    /// 选Hano源前先过 Face ID 锁（开了的话），取消/失败保持红果源
+    private var sourceBinding: Binding<HGSourceKind> {
+        Binding(get: { source }, set: { newValue in
+            guard newValue == .huangguo else { source = newValue; return }
+            Task { if await huangguoLock.unlockIfNeeded() { source = .huangguo } }
+        })
+    }
+
+    /// Hano 没输入时：热门搜索词（样式与红果一致，点了直接用该词搜 Hano）
+    @ViewBuilder private var hanoIdle: some View {
+        Text("热门搜索").font(.headline).foregroundStyle(HGTheme.textPrimary).padding(.horizontal, 16).padding(.top, 6)
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(Array(hanoHot.enumerated()), id: \.element.id) { i, w in
+                Button { query = w.word; submit(w.word) } label: {
+                    HStack(spacing: 5) {
+                        Text("\(i + 1)").font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(i < 3 ? HGTheme.accent : HGTheme.textTertiary)
+                        Text(w.word).font(.subheadline).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
+                    }
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .frame(maxWidth: 220, alignment: .leading)
+                    .background(HGTheme.surface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("hg.search.hanoHot")
+            }
+          }
+          .padding(.horizontal, 16)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     /// 没输入时：热门搜索（热搜榜前 10，点了直接搜）+ 为你推荐（推荐榜，左封面 / 中剧名 / 右播放，奈飞搜索页同款）

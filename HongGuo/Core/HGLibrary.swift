@@ -93,7 +93,7 @@ final class HGLibrary {
     /// 观看进度上报官方账号（红果 App「继续看 / 观看历史」）；同一集 30 秒内只报一次，换集立刻报
     private var lastReport: (vid: String, at: Date)?
     func reportCloud(_ series: HGSeries, vid: String, episode: Int, position: Double, force: Bool = false) {
-        // 只有红果的进度能报回红果账号；西饭 / 河马 / 黄果只记本机
+        // 只有红果的进度能报回红果账号；西饭 / 河马 / Hano只记本机
         guard space != "guest", !vid.isEmpty, series.source == .hongguo else { return }
         if !force, let l = lastReport, l.vid == vid, Date().timeIntervalSince(l.at) < 30 { return }
         lastReport = (vid, Date())

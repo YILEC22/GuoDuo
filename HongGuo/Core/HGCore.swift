@@ -63,7 +63,7 @@ final class HGCore: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         def("done", { [weak self] (callId: Int, json: String) in self?.finish(callId: callId, json: json) } as @convention(block) (Int, String) -> Void)
         ctx.setObject(native, forKeyedSubscript: "Native" as NSString)
 
-        // 只用 App 自带核心（不做远程热更，避免官方核心覆盖黄果源）
+        // 只用 App 自带核心（不做远程热更，避免官方核心覆盖Hano源）
         context = ctx
         guard let url = Bundle.main.url(forResource: "hgcore", withExtension: "js") ?? HGCore.overrideScript,
               let script = try? String(contentsOf: url, encoding: .utf8) else { log("找不到 hgcore.js"); return }

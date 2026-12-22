@@ -12,9 +12,26 @@ struct HGDetailView: View {
     var fromFeed = false
     @State private var switched: HGSeries?
     @State private var seasonSeed: [HGSeason] = []
+    @State private var huangguoLock = HGHuangguoLock.shared
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let shown = switched ?? series
+        // 兜底：从收藏 / 点赞等入口直接点开Hano剧，锁着时先验证，不加载详情
+        if shown.source == .huangguo && huangguoLock.isLocked {
+            VStack(spacing: 14) {
+                Image(systemName: "faceid").font(.largeTitle).foregroundStyle(HGTheme.textTertiary)
+                Text("Hano内容已锁定").font(.headline).foregroundStyle(HGTheme.textPrimary)
+                Button("验证解锁") { Task { _ = await huangguoLock.unlockIfNeeded() } }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(HGTheme.accent)
+                Button("返回") { dismiss() }
+                    .font(.subheadline).foregroundStyle(HGTheme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(HGTheme.background)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarVisibility(.visible, for: .navigationBar)
+        } else {
         // 切到别的季后：播放交给根上的播放页（原来的 onPlay 对应的是进来时那一季），也不再响应双指回视频
         HGDetailBody(series: shown, onPlay: switched == nil ? onPlay : nil, fromFeed: switched == nil && fromFeed,
                      seasonSeed: seasonSeed) { next, list in
@@ -22,6 +39,7 @@ struct HGDetailView: View {
             switched = next
         }
         .id(shown.series_id)
+        }
     }
 }
 

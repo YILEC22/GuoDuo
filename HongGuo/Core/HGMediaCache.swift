@@ -9,7 +9,7 @@ actor HGMediaCache {
     enum Phase: Equatable { case resolving, downloading(Double), decrypting }
 
     /// 能开播了：stream = 交给 HGStreamLoader 边下边播；file = 本地已经有整集；
-    /// hls = HLS 直连（黄果），AVPlayer 自己拉分片，不下载整集、不进缓存
+    /// hls = HLS 直连（Hano），AVPlayer 自己拉分片，不下载整集、不进缓存
     enum Playable { case stream(HGProgressive), file(URL), hls(URL, [String: String]) }
 
     private let dir: URL
@@ -138,7 +138,7 @@ actor HGMediaCache {
                 let src: HGSource
                 if let source { src = source } else { src = try await HGAPI.source(vid) }
                 guard let v = src.variants.first, let url = URL(string: v.url) else {
-                    throw HGError.message("黄果片源不可用")
+                    throw HGError.message("Hano片源不可用")
                 }
                 var headers = v.headers ?? [:]
                 if !v.referer.isEmpty { headers["Referer"] = v.referer }
@@ -166,8 +166,8 @@ actor HGMediaCache {
 
     /// 等整集落地（预下、推荐存货、离线、海报）
     func file(for vid: String, source: HGSource? = nil, progress: (@Sendable (Phase) -> Void)? = nil) async throws -> URL {
-        // 黄果是 HLS 直连，没有整集文件可落：投屏 / 离线缓存走不了，明说而不是下个 m3u8 当 mp4
-        if vid.hasPrefix("huangguo:") { throw HGError.message("黄果来源暂不支持投屏和离线缓存") }
+        // Hano是 HLS 直连，没有整集文件可落：投屏 / 离线缓存走不了，明说而不是下个 m3u8 当 mp4
+        if vid.hasPrefix("huangguo:") { throw HGError.message("Hano来源暂不支持投屏和离线缓存") }
         if let offline = HGOffline.localFile(vid) { return offline }
         let target = dir.appendingPathComponent("\(vid).mp4")
         if FileManager.default.fileExists(atPath: target.path) {
