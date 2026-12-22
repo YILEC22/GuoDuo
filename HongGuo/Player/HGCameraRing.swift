@@ -12,6 +12,7 @@ enum HGCameraCutout {
     /// 挖孔在 g 自己坐标系里的位置；没有就 nil
     @MainActor static func find(in g: GeometryProxy) -> Hole? {
         let bounds = CGRect(origin: .zero, size: g.size)
+        #if !LEC_LEGACY_SDK
         if #available(iOS 27.1, *) {
             // Duo 外屏：系统给出前摄挖孔（小圆，约 37pt）；同时给的整条状态栏竖带太大，跳过
             for r in g.reservedRegions(kind: .occlusion) where r.isActive {
@@ -21,6 +22,7 @@ enum HGCameraCutout {
                 }
             }
         }
+        #endif
         if DYDuoMetrics.isDuoHardware { return nil }
         guard let island = islandInWindow() else { return nil }
         let origin = g.frame(in: .global).origin
