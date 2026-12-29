@@ -19,6 +19,9 @@ enum HGCameraCutout {
     /// 分不出是哪种，所以固定按大的取，圈里再垫一层底（见 HGCameraRing）；竖屏区域 144×82，胶囊 105.5×57（左右排，右边固定，
     /// 左边随时间文字宽窄差几个点，按 24 小时制的宽度取）
     @MainActor static func statusPill(in g: GeometryProxy) -> Hole? {
+        #if LEC_LEGACY_SDK
+        return nil
+        #else
         guard isInner(g.size), #available(iOS 27.1, *) else { return nil }
         for r in g.reservedRegions(kind: .occlusion) where r.isActive {
             let f = r.frame
@@ -29,6 +32,7 @@ enum HGCameraCutout {
             return Hole(frame: box, kind: .pill)
         }
         return nil
+        #endif
     }
 
     /// 挖孔在 g 自己坐标系里的位置；没有就 nil
