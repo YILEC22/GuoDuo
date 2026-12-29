@@ -6,8 +6,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 2.0
-    CURRENT_PROJECT_VERSION: "61"
+    MARKETING_VERSION: 2.3
+    CURRENT_PROJECT_VERSION: "62"
     SWIFT_VERSION: "5.0"
     # 编译产物里只留相对路径（#file / 断言 / 调试信息），不写入本机用户目录
     OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=~ -debug-prefix-map $(HOME)=~"
@@ -41,8 +41,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 红果Plus需要访问本地网络，才能找到你家里的电视投屏。
-        INFOPLIST_KEY_NSCameraUsageDescription: 扫红果登录码或分享链接二维码。
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 红果Plus需要访问本地网络，才能找到你家里的电视投屏、传壁纸。
+        INFOPLIST_KEY_NSCameraUsageDescription: 扫红果登录码、分享链接或 Aerial 桌面二维码。
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: 把下载的壁纸和播放截图存到相册。
         INFOPLIST_KEY_NSFaceIDUsageDescription: 用于解锁Hano专栏。
         # 绿果 lvguo-core（Rust 静态库，Vendor/lvguo，scripts/build_lvcore.sh 重编）
         SWIFT_OBJC_BRIDGING_HEADER: HongGuo/LVCore-Bridging.h

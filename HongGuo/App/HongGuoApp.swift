@@ -34,6 +34,7 @@ struct HongGuoApp: App {
             UserDefaults.standard.set(HGHomeStyle.classic.rawValue, forKey: HGHomeStyle.key)
             UserDefaults.standard.set(build, forKey: "hg.home.style.build")
         }
+        DTVApp.migrate()
         _ = HGCore.shared // 提前加载 JS 核心，首屏请求不再等启动
         // 取源核心热更新已关闭：官方核心不含Hano源，换上会把Hano分区弄没
         // DouDuo 同款：启动后台清掉系统留下的半截下载（滑走时被取消的 CFNetworkDownload_*.tmp）
@@ -119,7 +120,9 @@ struct HGSideTabRail: View {
 
     /// 扫一扫（「我的」右上 / 长按 App 图标）：全屏扫码，扫完按内容分流
     var scanning = false
-    /// 扫到红果登录码：弹确认登录
+    /// 扫到 Aerial 桌面的二维码：电视壁纸页
+    var wallpaper: HGRemoteSheet?
+    /// 扫到红果登录码：弹确认登录（不走电视遥控页，遥控已砍）
     var loginTicket: HGTVLoginTicket?
     var loginNote: String?
     /// 扫到红果分享链接：打开这部剧
@@ -127,8 +130,9 @@ struct HGSideTabRail: View {
     var scanNote: String?
     func scan() { scanning = true }
 
-    /// 扫到的内容：红果登录码 → 确认登录；红果分享链接 → 打开剧；其它提示
+    /// 扫到的内容：Aerial 二维码 → 电视壁纸页；红果登录码 → 确认登录；红果分享链接 → 打开剧；其它提示
     func handle(_ text: String) async {
+        if DTVAerialLink(text) != nil { wallpaper = HGRemoteSheet(scanned: text); return }
         if await HGAPI.isLoginQR(text) {
             do { loginTicket = try await HGAPI.tvLoginScan(text) }
             catch { scanNote = error.localizedDescription }
@@ -140,9 +144,12 @@ struct HGSideTabRail: View {
                 return
             }
         }
-        scanNote = "认不出这个二维码。能扫：红果登录码、红果分享链接"
+        scanNote = "认不出这个二维码。能扫：红果登录码、Aerial 桌面的二维码、红果分享链接"
     }
 }
+
+/// 扫码弹出的壁纸页入参（带扫到的 Aerial 地址）
+struct HGRemoteSheet: Identifiable { let id = UUID(); let scanned: String? }
 
 /// 长按 App 图标的快捷菜单：扫一扫（Info.plist UIApplicationShortcutItems）
 enum HGShortcut {
@@ -204,6 +211,7 @@ enum HGRootTab: String, CaseIterable, Hashable {
 
 struct HGRootView: View {
     @State private var demo: HGPlayerRequest?
+    @State private var demoDetail: HGSeries?
     /// 冷启动在发现页（推荐要等 10 部备好才能进；初值是 .feed 的话推荐页会先挂出来偷偷开播、自己往下滑）
     @State private var tab: HGRootTab = .discover
     @State private var router = HGRootRouter.shared
@@ -318,7 +326,7 @@ struct HGRootView: View {
             // 扫一扫（全局）：扫完分流到 登录确认 / 剧详情
             .fullScreenCover(isPresented: $router.scanning) {
                 ZStack(alignment: .topTrailing) {
-                    HGQRScanner { text in
+                    DTVQRScanner { text in
                         router.scanning = false
                         Task { try? await Task.sleep(for: .milliseconds(400)); await router.handle(text) }
                     }
@@ -330,6 +338,9 @@ struct HGRootView: View {
                     .padding(20)
                     .accessibilityIdentifier("hg.scan.close")
                 }
+            }
+            .sheet(item: $router.wallpaper) { r in
+                NavigationStack { DTVWallpaperView(initialLink: r.scanned) }.presentationDetents([.large])
             }
             .sheet(item: $router.loginTicket) { ticket in
                 loginSheet(ticket)
@@ -420,6 +431,16 @@ struct HGRootView: View {
             let at = Double(ProcessInfo.processInfo.environment["HG_DEMO_AT"] ?? "0") ?? 0
             demo = HGPlayerRequest(series: s, episodes: d.episodes, index: max(0, ep - 1), startAt: at)
         }
+        // 测试：直接打开某部剧的详情页，并把第 1、2、4 集标成看完、停在第 5 集
+        .task {
+            guard let sid = ProcessInfo.processInfo.environment["HG_DEMO_DETAIL_SERIES"], let d = try? await HGAPI.detail(sid) else { return }
+            let s = HGSeries(series_id: d.series_id, series_title: d.series_title, cover: d.cover,
+                             episode_count: d.episodes.count, description: d.description)
+            for i in [0, 1, 3] { HGLibrary.shared.markWatched(s.id, episode: i) }
+            HGLibrary.shared.record(s, episode: 4, position: 30)
+            demoDetail = s
+        }
+        .sheet(item: $demoDetail) { s in NavigationStack { HGDetailView(series: s) }.presentationDetents([.large]) }
         .fullScreenCover(item: $demo) { HGPlayerScreen(request: $0) }
         .sheet(isPresented: $storageDemo) { NavigationStack { DYStorageScreen() } }
         #endif
@@ -450,6 +471,7 @@ struct HGRootView: View {
             content()
                 .background(HGTheme.background)
                 .navigationDestination(for: HGSeries.self) { HGDetailView(series: $0) }
+                .navigationDestination(for: HGAllRoute.self) { $0.make() }
                 .navigationDestination(for: HGReviewsRoute.self) { HGReviewsScreen(seriesID: $0.seriesID, title: $0.title) }
         }
     }

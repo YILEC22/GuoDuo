@@ -21,6 +21,12 @@ final class HGLibrary {
     private(set) var history: [Progress] = []
     private(set) var favorites: [HGSeries] = []
     private(set) var liked: Set<String> = []
+    /// 每部剧看完过的集（下标）：选集里变色用
+    private(set) var watched: [String: Set<Int>] = [:]
+    /// 在本机删掉的云端观看记录：剧 id → 删除时间（毫秒）。云端每次都会重新拉回来，靠它把删过的挡掉；删除之后又看了才会重新出现
+    private(set) var hiddenCloud: [String: Double] = [:]
+    /// 倍速档位：播放页、操作台、设置共用；在哪选都一直记住
+    static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
     /// 剧 → 点过赞的集 vid 集合（取消点赞时判断整剧是否还留着）
     private var likedBySeries: [String: Set<String>] = [:]
     var rate: Float = 1.0 { didSet { UserDefaults.standard.set(rate, forKey: "hg.rate") } }
@@ -75,6 +81,9 @@ final class HGLibrary {
             history = []; favorites = []
         }
         liked = Set(UserDefaults.standard.stringArray(forKey: "hg.liked.\(space)") ?? [])
+        watched = (try? Data(contentsOf: watchedFile)).flatMap { try? JSONDecoder().decode([String: Set<Int>].self, from: $0) } ?? [:]
+        HGFollowStore.shared.clear()
+        hiddenCloud = (UserDefaults.standard.dictionary(forKey: "hg.historyHidden.\(space)") as? [String: Double]) ?? [:]
         likedBySeries = UserDefaults.standard.data(forKey: "hg.likedBySeries.\(space)")
             .flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) }
             .map { $0.mapValues { Set($0) } } ?? [:]
@@ -83,7 +92,20 @@ final class HGLibrary {
 
     func progress(for id: String) -> Progress? { history.first { $0.series.id == id } }
 
+    private var watchedFile: URL { dir.appendingPathComponent("watched-\(space).json") }
+    private func saveWatched() { if let d = try? JSONEncoder().encode(watched) { try? d.write(to: watchedFile, options: .atomic) } }
+    /// 看过的集。老记录只存了看到第几集：还没开始逐集记的剧，把它前面的都算看过
+    func watchedEpisodes(_ id: String) -> Set<Int> {
+        watched[id] ?? Set(0..<max(0, progress(for: id)?.episodeIndex ?? 0))
+    }
+    func markWatched(_ id: String, episode: Int) {
+        var s = watchedEpisodes(id)
+        guard s.insert(episode).inserted || watched[id] == nil else { return }
+        watched[id] = s; saveWatched()
+    }
+
     func record(_ series: HGSeries, episode: Int, position: Double) {
+        if watched[series.id] == nil { watched[series.id] = watchedEpisodes(series.id); saveWatched() }
         history.removeAll { $0.series.id == series.id }
         history.insert(Progress(series: series, episodeIndex: episode, position: position, updatedAt: Date()), at: 0)
         if history.count > 200 { history.removeLast(history.count - 200) }
@@ -101,7 +123,23 @@ final class HGLibrary {
         Task.detached { await HGAPI.syncProgress(sid, vid: vid, index: episode, positionMs: ms) }
     }
 
-    func removeHistory(_ id: String) { history.removeAll { $0.series.id == id }; save() }
+    func removeHistory(_ id: String) {
+        history.removeAll { $0.series.id == id }
+        save()
+        if watched.removeValue(forKey: id) != nil { saveWatched() }
+        hiddenCloud[id] = Date().timeIntervalSince1970 * 1000
+        if hiddenCloud.count > 500 { hiddenCloud = Dictionary(uniqueKeysWithValues: hiddenCloud.sorted { $0.value > $1.value }.prefix(500).map { ($0.key, $0.value) }) }
+        UserDefaults.standard.set(hiddenCloud, forKey: "hg.historyHidden.\(space)")
+    }
+
+    /// 云端观看记录去掉本机已删的（删除之后云端又有新进度的保留）
+    func visibleCloud(_ rows: [HGCloudHistoryRow]) -> [HGCloudHistoryRow] {
+        guard !hiddenCloud.isEmpty else { return rows }
+        return rows.filter { r in
+            guard let t = hiddenCloud[r.series_id] else { return true }
+            return (r.updatedAt ?? 0) > t
+        }
+    }
 
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
 

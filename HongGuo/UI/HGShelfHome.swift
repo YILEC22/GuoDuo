@@ -206,8 +206,8 @@ struct HGShelfHome: View {
     @State private var busy = false
     /// 当前停着的那部（按剧认，不按位置）：列表重排（继续观看里刚看的那部挪到最前）后照样停在它上面
     @State private var anchorID: String?
-    /// 继续观看的顺序：在专辑页里不动（看完退回来盒子还在原位），下次进来（切分类 / 切页 / 重开）再按最近观看排
-    @State private var frozenOrder: [String] = []
+    /// 继续观看一直按最近观看排；只在播放页弹出来那一下先按这个旧顺序摆，免得盒子在眼前跳走
+    @State private var heldOrder: [String] = []
     private var router: HGRootRouter { HGRootRouter.shared }
     /// 盒子下面的统计 / 选季（按剧缓存，翻回来不重拉）
     @State private var infos: [String: HGSeriesInfo] = [:]
@@ -248,11 +248,10 @@ struct HGShelfHome: View {
         case .continueWatching:
             var rows = continueItems
             if rows.isEmpty && !accountLoaded { return nil }
-            if !frozenOrder.isEmpty {
-                let rank = Dictionary(frozenOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-                // 新冒出来的放最前，其余按冻结时的顺序
+            if !heldOrder.isEmpty {
+                let rank = Dictionary(heldOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
                 rows = rows.enumerated().sorted { a, b in
-                    let ra = rank[a.element.series_id] ?? -1, rb = rank[b.element.series_id] ?? -1
+                    let ra = rank[a.element.series_id] ?? Int.max, rb = rank[b.element.series_id] ?? Int.max
                     return ra != rb ? ra < rb : a.offset < b.offset
                 }.map(\.element)
             }
@@ -385,28 +384,32 @@ struct HGShelfHome: View {
         .task(id: selectedItem?.id) { await loadTint() }
         .task(id: settledID) { await loadInfo() }
         .task(id: "\(settledID ?? "")|\(autoplay)|\(HGRootRouter.shared.player == nil)") { await autoPreview() }
-        .onChange(of: category.id) { _, _ in position = 0; anchorID = nil; frozenOrder = continueItems.map(\.series_id) }
+        .onChange(of: category.id) { _, _ in position = 0; anchorID = nil; heldOrder = [] }
         .onChange(of: huangguoLock.isLocked) { _, locked in
             if locked && categoryID == "huangguo" { categoryID = "" }
         }
-        .onChange(of: continueItems.map(\.series_id)) { old, ids in
-            // 冻结用变化前的顺序（变化后的已经把刚看的挪到最前了）
-            if frozenOrder.isEmpty { frozenOrder = old.isEmpty ? ids : old }
-        }
-        .onAppear { if router.player == nil { frozenOrder = continueItems.map(\.series_id) } }
         .onChange(of: settledID) { _, id in if let id { anchorID = id } }
-        .onChange(of: items?.map(\.id) ?? []) { _, ids in
-            // 从播放页退回来，继续观看重新排序：别让盒子跳到别的剧，回到刚才那部
-            guard dragOrigin == nil, let a = anchorID, let j = ids.firstIndex(of: a), j != selected else { return }
+        .onChange(of: items?.map(\.id) ?? []) { old, ids in
+            guard dragOrigin == nil else { return }
+            // 继续观看：刚看的那部排到了第一个，盒子跟过去；本来就停在第一个的，重排后还停在第一个
+            if category.kind == .continueWatching, let first = ids.first, first != old.first,
+               selected == 0 || first == library.history.first?.series.id {
+                position = 0; anchorID = first
+                return
+            }
+            // 其余的重排：别让盒子跳到别的剧
+            guard let a = anchorID, let j = ids.firstIndex(of: a), j != selected else { return }
             position = CGFloat(j)
         }
         .onChange(of: selected) { _, i in loadMoreIfNeeded(at: i) }
         .onChange(of: sound) { _, on in preview.setMuted(!on) }
         .onChange(of: autoplay) { _, on in if !on { preview.cancel() } }
+        // 设置是盖在上面的弹窗，这页不会消失：打开就停住，关掉从原处接着放
+        .onChange(of: router.settings) { _, open in if open { preview.pauseForSettings() } else { preview.resumeAfterSettings() } }
         .onDisappear {
-            // 只是盖上了播放页（专辑页还在底下）：盒面那台播放器已经交给播放页，顺序也别动
+            // 只是盖上了播放页（专辑页还在底下）：盒面那台播放器已经交给播放页
             guard router.player == nil else { return }
-            preview.cancel(); frozenOrder = []
+            preview.cancel(); heldOrder = []
         }
         .navigationDestination(item: $openSeries) { HGDetailView(series: $0) }
         .hgPresentsPlayer($playing)
@@ -861,19 +864,19 @@ struct HGShelfHome: View {
                               total: p.series.episode_count, updatedAt: p.updatedAt.timeIntervalSince1970 * 1000)
         }
         var best: [String: HGCloudHistoryRow] = [:]
-        for r in cloud + local {
+        for r in library.visibleCloud(cloud) + local {
             if let old = best[r.series_id], (old.updatedAt ?? 0) >= (r.updatedAt ?? 0) {
                 if (old.cover ?? "").isEmpty, let c = r.cover, !c.isEmpty { best[r.series_id] = old.with(cover: c) }
                 continue
             }
             best[r.series_id] = r
         }
-        return Array(best.values.sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }.prefix(30))
+        return Array(best.values.sorted { ($0.updatedAt ?? 0, $0.series_id) > ($1.updatedAt ?? 0, $1.series_id) }.prefix(30))
     }
 
     private var watchedEpisodes: [String: Int] {
         var best: [String: (idx: Int, at: Double)] = [:]
-        for r in cloud { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
+        for r in library.visibleCloud(cloud) { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
         for p in library.history {
             let at = p.updatedAt.timeIntervalSince1970 * 1000
             if let old = best[p.series.id], old.at >= at { continue }
@@ -979,6 +982,10 @@ struct HGShelfHome: View {
         if shared != nil, local != nil, d.episodes[idx].vid != shared?.vid { shared = nil }
         // 从这里起到播放器交回来，盒面都别自己另起一段（否则退出时先从旧断点放一下，再跳到播放页停下的地方）
         preview.awaitingReturn = true
+        if category.kind == .continueWatching {
+            heldOrder = continueItems.map(\.series_id)
+            Task { try? await Task.sleep(for: .seconds(1.2)); heldOrder = [] }
+        }
         playing = HGPlayerRequest(series: s, episodes: d.episodes, index: idx, startAt: at, handoff: shared, fromShelf: true)
     }
 }
@@ -1013,7 +1020,7 @@ final class HGShelfPreview {
                 MainActor.assumeIsolated {
                     guard let p = HGShelfPreview.shared.player, HGRootRouter.shared.player == nil else { return }
                     p.isMuted = HGShelfPreview.shared.wasMuted
-                    p.play()
+                    if !HGRootRouter.shared.settings { p.play() }
                 }
             },
         ]
@@ -1096,7 +1103,7 @@ final class HGShelfPreview {
         }
         loader = h.loader; output = h.output; vid = h.vid
         player = p; id = seriesID
-        if UIApplication.shared.applicationState == .active { p.play() }
+        if UIApplication.shared.applicationState == .active, !HGRootRouter.shared.settings { p.play() }
         guardRewind(p)
     }
 
@@ -1129,6 +1136,19 @@ final class HGShelfPreview {
         vid = nil; output = nil
         if player != nil || id != nil { withAnimation(.easeOut(duration: 0.25)) { player = nil; id = nil } }
         loader = nil
+    }
+
+    func pauseForSettings() {
+        guard let p = player else { return }
+        p.pause()
+        HGTrace.log("shelf 打开设置，停在 \(String(format: "%.2f", p.currentTime().seconds))")
+    }
+
+    func resumeAfterSettings() {
+        guard let p = player, HGRootRouter.shared.player == nil, HGRootRouter.shared.onShelfTab,
+              UIApplication.shared.applicationState == .active else { return }
+        HGTrace.log("shelf 关掉设置，接着放 \(String(format: "%.2f", p.currentTime().seconds)) rate=\(p.rate)")
+        p.play()
     }
 
     func setMuted(_ m: Bool) {
@@ -1174,7 +1194,8 @@ final class HGShelfPreview {
         loopObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak p] _ in
             p?.seek(to: .zero); p?.play()
         }
-        p.play()
+        // 加载途中打开了设置：先备好不出声，关掉设置再放
+        if !HGRootRouter.shared.settings { p.play() }
         player = p; id = it.id; vid = d.episodes[idx].vid; output = out
     }
 }

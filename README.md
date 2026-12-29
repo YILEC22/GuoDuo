@@ -1,6 +1,6 @@
 # 红果Plus（GuoDuo 二次开发）
 
-基于上游 GuoDuo 2.0 的二次开发版：加入黄果（huangguoai.com）站源（独立分区，浏览/分类/榜单/搜索/选集/HLS 播放，封面原生解密；无登录/评论/弹幕，不支持投屏与离线缓存，核心在 `core/huangguo.cjs`，只读公开接口）；西饭、河马并入红果一栏；去掉更新提示与各类主动提示；播放页右侧菜单整合进右上角三个点。官方更新提示与 JS 热更核心已关闭，以免覆盖黄果源。App 显示名「红果Plus」，包名不变。
+基于上游 GuoDuo 2.3 的二次开发版：加入 Hano（huangguoai.com）站源（独立分区，浏览/分类/榜单/搜索/选集/HLS 播放，封面原生解密；无登录/评论/弹幕，不支持投屏与离线缓存，核心在 `core/huangguo.cjs`，只读公开接口），Hano 专栏与记录可开 Face ID 锁；西饭、河马并入红果一栏；去掉更新提示与各类主动提示；播放页右侧菜单整合进右上角三个点；电视遥控 / 安装到电视 / 热更已砍，壁纸广场保留。官方更新提示与 JS 热更核心已关闭，以免覆盖 Hano 源。App 显示名「红果Plus」，包名不变。
 
 ---
 
@@ -10,25 +10,25 @@
 
 <h1 align="center">果多</h1>
 
-<p align="center">原生 SwiftUI 的红果短剧客户端，适配 iPhone Duo 折叠屏、iPad 与普通 iPhone，还能和电视联动。开源免费，非官方。</p>
+<p align="center">红果短剧第三方客户端，原生 SwiftUI，适配 iPhone、iPhone Duo 折叠屏和 iPad。<br>开源免费，非官方。</p>
 
-红果短剧官方 App 在折叠屏内屏和 iPad 上没有适配，所以做了果多。界面和播放全部是原生实现（SwiftUI + AVPlayer）：竖滑追剧、弹幕、环境光、折叠屏半折布局都有。1.0 版本加了奈飞式首页、账号同步、电视遥控，还能在手机和电视之间互相接着看；2.0 首页换成专辑架，看到哪接着放。
+<p align="center"><a href="#下载安装"><b>下载安装</b></a> · <a href="https://github.com/81199000/GuoDuo-Android"><b>安卓版</b></a> · <a href="https://github.com/81199000/GuoDuo-TV"><b>电视版</b></a> · <a href="#常见问题"><b>常见问题</b></a></p>
 
-> ⭐ **点个 Star，再关注 [@81199000](https://github.com/81199000)，避免走失。** 官网 **[oneduo.app](https://oneduo.app)** 是长期固定入口，以后仓库再搬家也能从官网找到。
+<p align="center"><a href="https://github.com/81199000/GuoDuo/releases"><img src="https://img.shields.io/github/v/release/81199000/GuoDuo?label=%E7%89%88%E6%9C%AC" alt="最新版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-blue" alt="许可 GPL-3.0"></a></p>
 
-## 同系列项目
-
-- **[音多 YinDuo](https://github.com/81199000/YinDuo)**：音乐本无门户：多平台音乐聚合播放器，Metal 鱼池和歌词落水，iPhone 专用，适配折叠屏。
-- **[DouDuo](https://github.com/81199000/DouDuo)**：第三方抖音客户端，原生 SwiftUI，适配折叠屏内屏 / iPad，推荐、评论、私信、直播都能用。
-- **[GuoDuo](https://github.com/81199000/GuoDuo)**（本项目）：红果短剧第三方客户端，原生播放，适配折叠屏 / iPad，和 GuoDuo TV 联动。
-- **[GuoDuo 安卓版](https://github.com/81199000/GuoDuo-Android)**：GuoDuo 的安卓手机版，一个安装包适配直板机 / 折叠屏 / 平板，能投到 GuoDuo TV 接着看。
-- **[GuoDuo TV](https://github.com/81199000/GuoDuo-TV)**：GuoDuo 的安卓电视 / 投影仪版：遥控器刷剧，手机扫码当遥控器，和手机版互相接着看。
-- **[一键签 OneDuo](https://github.com/81199000/OneDuo)**：Windows / Mac 装机工具，用自己的 Apple ID 免费把上面这些 App 签名装到手机，到期自动续签、有新版自动更新。
-- 官网 **[oneduo.app](https://oneduo.app)**：所有项目的统一下载入口。
-
-<p align="center"><img src="docs/screenshots/home-shelf.jpg" width="360" alt="果多首页：专辑架"></p>
+<p align="center"><img src="docs/screenshots/home-shelf.jpg" width="320" alt="果多首页：专辑架"></p>
 
 ## 功能
+
+- 专辑架首页，看到哪接着放；也能换成奈飞或红果主题
+- 竖滑追剧，弹幕、分集评论、黑边环境光、画中画、听书模式
+- 演职员和作者主页，可以关注
+- 登录红果账号后，同步推荐、观看记录、收藏和预约
+- 和果多 TV 联动：手机当遥控器，看到一半互相接着播
+- 折叠屏半折：上半屏视频，下半屏操作台
+
+<details>
+<summary><b>完整功能列表</b></summary>
 
 **全新首页（三套主题可切）**
 - **专辑主题**（2.0 起默认）：一排影碟盒左右翻，停下就在盒面上静音放这部剧的片段；底部胶囊切换继续观看 / 我的追剧 / 各榜单。盒面放到哪，点进去就从那一集那一秒接着播；退出播放页，盒面从停下的地方接着放。
@@ -50,7 +50,7 @@
 - 竖滑切集，起播大约 0.5 秒；横滑快进快退（带预览）、长按加速、倍速、画中画。
 - 清晰度：自动（按网速）/ 1080P / 720P / 480P / 360P，选一次全局记住。
 - 黑边环境光：画面两侧的黑边会透出画面颜色的光（关 / 亮 / 中 / 暗 / 很暗）。
-- 「更多」面板是液态玻璃效果：选集、弹幕、极简模式、铺满全屏、沉浸式、投到电视、倍速、弹幕密度 / 透明度 / 字号。
+- 「更多」面板是液态玻璃效果：选集、弹幕、极简模式、铺满全屏、沉浸式、投到电视、倍速、弹幕密度 / 不透明度 / 字号。
 - 分集评论显示真实昵称和头像，滑到底自动加载更多。
 - 听书模式：退出 App 后继续出声（默认关）。
 
@@ -60,6 +60,9 @@
 
 **电视联动（果多 TV）**
 - **安装到电视**：手机自动找家里的安卓电视，把果多 TV 推过去装好。
+- **电视桌面**：给安卓电视装开源桌面 [Aerial](https://github.com/pengchujin/aerial-tv)（第三方项目，MIT）。每次从它的官网下载最新版，核对官方签名后再装；可以设为默认桌面，也能恢复原来的桌面。
+- **电视壁纸**：扫一次 Aerial「个性化」里的二维码，就能把手机相册里的图片、视频传到电视桌面；也可以粘贴抖音 / 抖多复制的链接，直接设成壁纸。
+- **壁纸广场**：大家上传的横屏、竖屏图片和视频壁纸，点一下传到电视；上传的先审核再公开。也可以分享抖音链接，不用审核，点进去直接播放，看中就设成壁纸。
 - **连接遥控器**：扫电视上的二维码，或在局域网里自动发现电视。方向键、确定、返回、主页、音量，电视在播时还能暂停、快进、下一集。
 - **扫码登录电视**：手机扫电视登录页上的二维码，用手机的红果账号确认，电视就登录好了。
 - **手机 ↔ 电视接着看**：手机看到一半，点「更多 → 投到电视」，电视从同一集同一秒接着播；在遥控器里点「接到手机继续看」，再从电视接回手机。
@@ -79,6 +82,8 @@
 - 问题反馈：机型和系统版本自动填好，可以附截图、录屏和播放日志，「我的反馈」里看处理进度和开发者回复。
 
 每个版本的改动见 [更新说明](docs/releases/) 或 [GitHub Releases](https://github.com/81199000/GuoDuo/releases)。
+
+</details>
 
 ## 下载安装
 
@@ -101,7 +106,8 @@
 
 > 更新也在一键签里完成：有新版会自动装上，观看记录和收藏会保留。
 
-### 方式二：全能签 + 官方软件源（手机上安装和更新）
+<details>
+<summary><b>方式二：全能签 + 官方软件源（手机上安装和更新）</b></summary>
 
 [全能签](https://sign.drnrt8.cn/sign/)是手机上的签名工具：导入证书后，在 App 里就能下载、签名、安装，**不用电脑**。
 
@@ -144,6 +150,8 @@
 
 > ⚠️ 买来的证书可能被苹果吊销（「掉签」），掉签后 App 打不开，只能换证书重签。买之前问清楚掉签补不补。不要用网上流传的免费 / 共享证书。
 
+</details>
+
 ### 安卓手机版
 
 安卓手机 / 折叠屏 / 平板用的版本，项目主页 **[GuoDuo 安卓版](https://github.com/81199000/GuoDuo-Android)**。手机浏览器打开 [oneduo.app/android](https://oneduo.app/android) 下载 APK 直接安装，App 里能检查更新。
@@ -162,7 +170,25 @@
 - **在 App 里发不了评论**：红果会把第三方客户端发的评论设成「仅自己可见」，所以果多只做看评论
 - **遇到别的问题**：「我的 → 设置 → 问题反馈」直接发给开发者，处理进度在「我的反馈」里看
 
-## 构建
+## 同系列项目
+
+| 项目 | 说明 | 平台 |
+| --- | --- | --- |
+| [一键签](https://github.com/81199000/OneDuo) | 把 App 免费装到 iPhone / iPad，到期自动续签 | Windows / Mac |
+| [抖多](https://github.com/81199000/DouDuo) | 第三方抖音客户端 | iPhone / iPad |
+| [抖多 TV](https://github.com/81199000/DouDuo-TV) | 用遥控器刷抖音 | 安卓电视 / 盒子 |
+| **果多**（本项目） | 红果短剧第三方客户端 | iPhone / iPad |
+| [果多安卓版](https://github.com/81199000/GuoDuo-Android) | 红果短剧第三方客户端 | 安卓手机 / 折叠屏 / 平板 |
+| [果多 TV](https://github.com/81199000/GuoDuo-TV) | 用遥控器看红果短剧 | 安卓电视 / 盒子 / 投影仪 |
+| [音多](https://github.com/81199000/YinDuo) | 多平台音乐聚合播放器 | iPhone / Mac |
+| [音多安卓版](https://github.com/81199000/YinDuo-Android) | 多平台音乐聚合播放器，目前需要自己构建 | 安卓手机 / 折叠屏 |
+
+所有安装包都在官网 **[oneduo.app](https://oneduo.app)**，这是长期固定入口。觉得好用，欢迎点个 Star。
+
+## 开发
+
+<details>
+<summary><b>构建</b></summary>
 
 需要 Xcode 26 以上、Node.js 和 [XcodeGen](https://github.com/yonaskolb/XcodeGen)。
 
@@ -174,7 +200,10 @@ xcodegen generate
 xcodebuild -project HongGuo.xcodeproj -scheme HongGuo -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
 ```
 
-## 目录结构
+</details>
+
+<details>
+<summary><b>目录结构</b></summary>
 
 - `Vendor/lvguo/`：绿果 Rust 核心（全集列表、取流、本地解密流），`HongGuo/Core/LVCore.swift` 是它的 Swift 封装
 - `core/upstream/`：取源核心（签名 / 设备注册 / 目录 / 搜索 / 取源），原样搬运自上游，只改了 transport 路径，版本见 `core/UPSTREAM_COMMIT`
@@ -186,7 +215,10 @@ xcodebuild -project HongGuo.xcodeproj -scheme HongGuo -destination 'generic/plat
 - `HongGuo/Core/HGTVRemote.swift`、`HongGuo/UI/HGTVRemoteView.swift`：GuoDuo TV 发现、绑定、遥控、手机 ↔ 电视接着看
 - `HongGuo/Player`、`HongGuo/Storage`：播放器手势、弹幕、环境光、缓存管理，改自 [DouDuo](https://github.com/81199000/DouDuo)（GPL-3.0，2.0.0 前为 MIT）
 
-## 同步上游
+</details>
+
+<details>
+<summary><b>同步上游</b></summary>
 
 取源核心的上游更新由脚本自动同步：
 
@@ -198,9 +230,14 @@ python3 scripts/upstream_sync.py           # 同步 → 打本地补丁 → 构�
 - 用到的上游文件和本地改动都登记在脚本里的 `FILES` / `PATCHES`。改了上游文件的本地写法，**必须同步登记到 `PATCHES`**，否则下次同步会被上游原文覆盖。
 - 补丁打不上（上游改到同一处），或实测取源成功率低于 80% 时，脚本会自动还原、不提交，交给人处理。
 
-## 发版
+</details>
+
+<details>
+<summary><b>发版</b></summary>
 
 发版（出包、上传发行版、更新软件源）由维护者在本机完成，发版脚本不在开源仓库里。想自己装，按上面「构建」编译即可；新版本见 [Releases](https://github.com/81199000/GuoDuo/releases)。
+
+</details>
 
 ## 免责声明
 

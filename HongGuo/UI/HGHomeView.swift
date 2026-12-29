@@ -31,7 +31,7 @@ struct HGHomeRow: Identifiable, Hashable {
     /// 西饭 / 河马的题材（browse 带回来），它们没有红果的榜单目录，首页按题材一行一行排
     var sourceGenres: [String: [HGGenre]] = [:]
     @ObservationIgnored private var inflight: Set<String> = []
-    /// 红果榜单翻页游标（专辑首页滑到架尾续加载用）
+    /// 翻页游标（专辑首页滑到架尾续加载用）：红果 next = 偏移量，西饭 / 河马 next = 页码
     @ObservationIgnored private var cursors: [String: (next: Int, session: String, hasMore: Bool)] = [:]
     @ObservationIgnored private var moreInflight: Set<String> = []
 
@@ -41,15 +41,33 @@ struct HGHomeRow: Identifiable, Hashable {
     func loadMore(_ zone: String, _ board: String) async {
         let k = "\(zone)|\(board)"
         // 没有游标（行是别处 / 缓存填的）：按已有条数当偏移量接着拉
-        let c = cursors[k] ?? (rows[k]?.count ?? 0, "", true)
-        guard HGHomeView.otherSource(zone) == nil, c.hasMore, !moreInflight.contains(k) else { return }
+        let source = HGHomeView.otherSource(zone)
+        let c = cursors[k] ?? (source == nil ? rows[k]?.count ?? 0 : 2, "", true)
+        guard c.hasMore, !moreInflight.contains(k) else { return }
         moreInflight.insert(k); defer { moreInflight.remove(k) }
+        if let source { await loadMoreSource(source, k, genre: board, from: c.next); return }
         guard let r = try? await HGAPI.rank(zone: zone, board: board, offset: c.next, session: c.session) else { HGTrace.log("shelf more \(k) 失败"); return }
         var seen = Set((rows[k] ?? []).map(\.id))
         let fresh = r.results.filter { seen.insert($0.id).inserted }
         HGTrace.log("shelf more \(k) offset=\(c.next) got=\(r.results.count) fresh=\(fresh.count) hasMore=\(r.hasMore)")
         cursors[k] = (r.next, r.session, r.hasMore && !r.results.isEmpty)
         if !fresh.isEmpty { rows[k, default: []] += fresh }
+    }
+
+    /// 西饭 / 河马按页码往后拉；整页都是已有的就接着要下一页，一次最多连要 5 页
+    private func loadMoreSource(_ source: HGCategory, _ k: String, genre: String, from first: Int) async {
+        var page = first
+        for _ in 0..<5 {
+            guard let r = try? await HGAPI.browse(source, page: page, genre: genre) else { HGTrace.log("shelf more \(k) page=\(page) 失败"); return }
+            var seen = Set((rows[k] ?? []).map(\.id))
+            let fresh = r.results.filter { seen.insert($0.id).inserted }
+            let more = (r.hasMore ?? false) && !r.results.isEmpty
+            HGTrace.log("shelf more \(k) page=\(page) got=\(r.results.count) fresh=\(fresh.count) hasMore=\(more)")
+            page += 1
+            cursors[k] = (page, "", more)
+            if !fresh.isEmpty { rows[k, default: []] += fresh; return }
+            if !more { return }
+        }
     }
 
     func load(_ zone: String, _ board: String, force: Bool = false) async {
@@ -62,6 +80,7 @@ struct HGHomeRow: Identifiable, Hashable {
                 let r = try await HGAPI.browse(src, page: 1, genre: board)
                 if let g = r.genres, !g.isEmpty { sourceGenres[zone] = g }
                 rows[k] = r.results
+                cursors[k] = (2, "", (r.hasMore ?? false) && !r.results.isEmpty)
                 failed.remove(k)
                 return
             }
@@ -385,7 +404,7 @@ struct HGHomeView: View {
                               total: p.series.episode_count, updatedAt: p.updatedAt.timeIntervalSince1970 * 1000)
         }
         var best: [String: HGCloudHistoryRow] = [:]
-        for r in cloud + local {
+        for r in library.visibleCloud(cloud) + local {
             if let old = best[r.series_id], (old.updatedAt ?? 0) >= (r.updatedAt ?? 0) {
                 if (old.cover ?? "").isEmpty, let c = r.cover, !c.isEmpty { best[r.series_id] = old.with(cover: c) }
                 continue
@@ -410,7 +429,7 @@ struct HGHomeView: View {
     /// 每部剧已看到第几集：云端记录和本机记录取最后看的那条
     private var watchedEpisodes: [String: Int] {
         var best: [String: (idx: Int, at: Double)] = [:]
-        for r in cloud { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
+        for r in library.visibleCloud(cloud) { best[r.series_id] = (max(1, r.vid_index), r.updatedAt ?? 0) }
         for p in library.history {
             let at = p.updatedAt.timeIntervalSince1970 * 1000
             if let old = best[p.series.id], old.at >= at { continue }
@@ -546,6 +565,14 @@ struct HGHomeView: View {
 
 // MARK: - 一行（标题 + 查看全部 + 横滑）
 
+/// 「查看全部」按值进栈：栈里剧卡片是按值去向，再混一层闭包式去向，往上压详情时下面那层会被整个重建、榜单又冒出来
+struct HGAllRoute: Hashable {
+    let id: String
+    let make: () -> AnyView
+    static func == (a: HGAllRoute, b: HGAllRoute) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+}
+
 struct HGHomeShelf<Content: View>: View {
     let title: String
     let id: String
@@ -558,7 +585,7 @@ struct HGHomeShelf<Content: View>: View {
                 Text(title).font(.title3.weight(.bold)).foregroundStyle(HGTheme.textPrimary).lineLimit(1)
                 Spacer(minLength: 8)
                 if let all {
-                    NavigationLink { all() } label: {
+                    NavigationLink(value: HGAllRoute(id: id, make: all)) {
                         HStack(spacing: 2) { Text("查看全部"); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
                             .font(.subheadline).foregroundStyle(HGTheme.textSecondary)
                     }
